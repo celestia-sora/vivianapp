@@ -557,7 +557,12 @@ class VivianApi(
             .addFormDataPart("file", "vivian-recording.wav", file.readBytes().toRequestBody("audio/wav".toMediaType()))
         if (languagePart != null) builder.addFormDataPart("language", languagePart)
         val response = execute(authorized("$apiBase/api/stt").post(builder.build()))
-        return JSONObject(response).optString("text").trim()
+        val root = JSONObject(response)
+        val text = root.optString("text")
+            .ifBlank { root.optString("transcript") }
+            .ifBlank { root.optString("transcription") }
+            .ifBlank { root.optJSONObject("data")?.optString("text") ?: "" }
+        return text.trim()
     }
 
     fun textToSpeech(text: String, language: String, voiceId: String?): ByteArray {

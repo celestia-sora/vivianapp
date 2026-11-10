@@ -531,7 +531,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startRecording(): Boolean {
         val current = _state.value
-        if (current.recording || current.transcribing) return false
+        if (current.recording || current.transcribing || current.sending) return false
+        stopSpeaking()
         if (!recorder.start()) {
             _state.update { it.copy(toast = "เปิดไมโครโฟนไม่ได้ ตรวจสอบสิทธิ์การใช้งาน") }
             return false
@@ -551,7 +552,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun stopRecording() {
+    fun stopRecording(autoSend: Boolean = true) {
         if (!_state.value.recording) return
         recordTicker?.cancel()
         _state.update { it.copy(recording = false, recordSeconds = 0, audioLevel = 0f, transcribing = true) }
@@ -571,6 +572,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { state ->
                         state.copy(input = if (state.input.isBlank()) text else "${state.input} $text")
                     }
+                    if (autoSend) {
+                        send()
+                    }
                 }
             } catch (error: Exception) {
                 if (!signOutIfAuth(error)) {
@@ -583,6 +587,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun stopRecording() = stopRecording(autoSend = true)
+
     fun cancelRecording() {
         recordTicker?.cancel()
         recorder.cancel()
@@ -591,17 +597,25 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun speak(text: String) {
         val current = _state.value
-        if (current.muted || text.isBlank()) return
+        if (current.muted || text.isBlank()) {
+            android.util.Log.d("VivianTTS", "speak skipped: muted=${current.muted}, blank=${text.isBlank()}")
+            return
+        }
         val speech = SpeechText.trimForSpeech(text)
-        if (speech.isBlank()) return
+        if (speech.isBlank()) {
+            android.util.Log.d("VivianTTS", "speak skipped: speech is blank after trimming")
+            return
+        }
         viewModelScope.launch {
             try {
+                android.util.Log.d("VivianTTS", "Requesting TTS for: $speech (voiceId=${settings.voiceId})")
                 val bytes = withContext(Dispatchers.IO) {
                     api.textToSpeech(speech, current.language, settings.voiceId.takeIf { it.isNotBlank() })
                 }
+                android.util.Log.d("VivianTTS", "TTS received ${bytes.size} bytes, playing...")
                 tts.play(bytes, cacheKey = "$current.language:${settings.voiceId}:$speech")
-            } catch (_: Exception) {
-                // Voice failures never block text chat.
+            } catch (error: Exception) {
+                android.util.Log.e("VivianTTS", "TTS request or playback failed", error)
             }
         }
     }

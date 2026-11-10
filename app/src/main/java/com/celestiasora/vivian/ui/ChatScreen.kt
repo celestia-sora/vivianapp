@@ -335,11 +335,20 @@ fun ChatScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val lastUserText = remember(state.messages) {
+                state.messages.lastOrNull { it.role == "user" && !it.failed && it.text.isNotBlank() }?.text
+            }
+            val lastVivianText = remember(state.messages) {
+                state.messages.lastOrNull { it.role == "assistant" && !it.pending && it.text.isNotBlank() }?.text
+            }
+
             // Subtitle text calculation
             val subtitleText = when {
+                textOpen -> ""
                 state.recording -> "กำลังฟัง… ${formatSeconds(state.recordSeconds)}"
-                thinking -> if (state.transcribing) "Vivian กำลังฟังเสียง…" else "Vivian กำลังคิด…"
-                else -> ""
+                state.transcribing -> "Vivian กำลังฟังเสียง…"
+                state.sending -> lastUserText?.let { cleanSubtitle(it) } ?: "Vivian กำลังคิด…"
+                else -> lastVivianText?.let { cleanSubtitle(it) } ?: ""
             }
 
             // ซับไตเติ้ล + popup (ไม่มีการ์ด)
@@ -497,6 +506,7 @@ fun ChatScreen(
                             if (state.recording) {
                                 h(H.Success)
                                 onStopRecording()
+                                showMiniMenu = false
                             } else {
                                 h(H.Medium)
                                 requestMic()
@@ -776,6 +786,12 @@ private fun formatSeconds(seconds: Int): String {
     val rest = seconds % 60
     return "%d:%02d".format(minutes, rest)
 }
+
+private fun cleanSubtitle(text: String): String = text
+    .replace(Regex("```[\\s\\S]*?```"), " ")
+    .replace(Regex("(?m)^#+\\s*"), "")
+    .replace(Regex("\\n{3,}"), "\n\n")
+    .trim()
 
 fun moodLabel(mood: String): String = when (mood) {
     "warm" -> "อบอุ่น"

@@ -61,8 +61,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.celestiasora.vivian.ui.theme.SystemSans
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 import kotlin.math.sin
@@ -372,13 +375,18 @@ fun Subtitle(
         Text(
             text = s,
             color = Color.White,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
+            fontFamily = SystemSans,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
             textAlign = TextAlign.Center,
+            maxLines = 5,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
                 shadow = Shadow(
-                    color = Color.Black.copy(0.6f),
-                    offset = Offset(0f, 3f),
-                    blurRadius = 8f
+                    color = Color.Black.copy(0.85f),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 10f
                 )
             ),
             modifier = Modifier.padding(horizontal = 24.dp)
