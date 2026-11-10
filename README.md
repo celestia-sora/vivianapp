@@ -1,0 +1,129 @@
+# Vivian for Android
+
+Native Android client for [Vivian](https://vivianlabs.vercel.app) — Kotlin + Jetpack Compose, no WebView.
+The app reuses Vivian's existing secured backend (chat, memory, conversations, voice, scenes,
+custom instructions, auth) so one account keeps the same memories across web, desktop, and mobile.
+
+- **Package:** `com.celestiasora.vivian`
+- **Min SDK:** 26 · **Compile/Target SDK:** 37
+- **Stack:** AGP 9.5.1 (built-in Kotlin), Kotlin 2.4.21, Compose BOM 2026.09.00, OkHttp 5.5.1
+- **API:** `https://vivianlabs.vercel.app` · **Auth service:** `https://vivianauth.celestiasora.workers.dev`
+
+## Build
+
+Requirements: JDK 17+ (Android Studio's bundled JBR is fine), Android SDK Platform 37, Build Tools 36.0.0.
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat :app:assembleDebug
+# APK: app\build\outputs\apk\debug\app-debug.apk
+```
+
+Or open the folder in Android Studio and press Run. `local.properties` points at the local SDK and
+is intentionally git-ignored.
+
+## Signing in
+
+1. **Email + password** — the primary path. Uses vivianAuth `POST /api/auth/signin`; the returned
+   opaque session token is stored encrypted with an Android Keystore AES/GCM key.
+2. **Sign-up** — creates an unconfirmed account and sends a confirmation email. Confirm on the web,
+   then sign in in the app.
+3. **Continue with Google** — opens vivianAuth's Google flow in the browser with
+   `?platform=android`; the callback finishes on `vivian://auth#token=...`, which `MainActivity`
+   receives and signs in with. Failures come back as `vivian://auth#error=...` and are shown on the
+   login screen.
+4. **Paste a token** — fallback when Turnstile/bot-check blocks native requests, or when the deep
+   link is not delivered. Copy `localStorage.getItem("vivian_auth_token")` from a signed-in browser
+   session and paste it in the app.
+5. **Deep link** — `vivian://auth#token=...` is handled by `MainActivity` (`onCreate` + `onNewIntent`),
+   so any auth flow (browser redirect, QR, adb) can hand the token to the app directly.
+
+### Google sign-in bridge (deployed)
+
+The Google button works because vivianAuth supports a native platform flag:
+
+- `GET /auth/google/start?platform=android` — remembers `platform` in an HttpOnly cookie scoped to
+  `/auth/callback`.
+- `GET /auth/callback` — when that cookie says `android`, redirects to
+  `vivian://auth#token=<session-token>` (303) instead of `/login`. Errors go to
+  `vivian://auth#error=<code>`.
+- Requests without the flag keep the original web behaviour untouched.
+
+If the browser does not return to the app, use email/password or token paste.
+
+## Features
+
+| Area | What the app does |
+| --- | --- |
+| Chat | `/api/chat` text + image messages, per-conversation UUID/title, retry on failure, local cache for instant open |
+| Voice | `AudioRecord` → 16 kHz mono WAV → `/api/stt`; replies played via `/api/tts` (MediaPlayer, cached MP3) |
+| Memory | Read/add/edit/delete memories, companion affinity/trust/familiarity meters, full reset |
+| Scenes | Scene library with thumbnails, select/clear active scene, add by upload (multipart) or image URL, delete |
+| Instructions | `/api/custom-instructions` editor with the server's 2000-character budget |
+| Settings | Speech language (global/th/en/ja/ko/zh), mute, theme (dark/light/system), base URL override |
+| Conversations | Cloud history list, open past conversations, delete |
+| Auth | Email/password, Google via vivianAuth deep-link bridge, token paste, `vivian://auth` deep link |
+
+All provider keys stay on the server. The client only ever holds the user's opaque bearer token, and
+no `Origin` header is sent (the APIs treat native requests as same-origin mutations).
+
+## Architecture
+
+```
+app/src/main/java/com/celestiasora/vivian/
+├── MainActivity.kt          splash, edge-to-edge system bars, deep links, theme + root routing
+├── VivianApp.kt
+├── data/
+│   ├── Models.kt            ChatMessage, ConversationSummary, MemoryItem, SceneItem, ...
+│   ├── SettingsStore.kt     SharedPreferences (language, theme, mute, chat cache, server URL)
+│   ├── SecureTokenStore.kt  Keystore-encrypted bearer token
+│   └── VivianApi.kt         OkHttp client + org.json parsing for every endpoint
+├── media/
+│   ├── ImageTools.kt        EXIF-aware downscale/JPEG for chat, raw read for scene uploads
+│   ├── AudioRecorder.kt     AudioRecord → WAV writer
+│   └── TtsPlayer.kt         MediaPlayer + tiny MP3 cache
+└── ui/
+    ├── VivianViewModel.kt   single source of truth (AppState StateFlow) + all actions
+    ├── Components.kt        stage background, animated Vivian orb, glass cards, top bar
+    ├── theme/Theme.kt       lavender/plum palette, serif display type
+    ├── LoginScreen.kt
+    ├── ChatScreen.kt
+    ├── MainShell.kt         drawer, conversations sheet, snackbars, screen routing
+    ├── MemoryScreen.kt
+    ├── ScenesScreen.kt
+    └── SettingsScreen.kt
+```
+
+## API surface used
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/auth/signin`, `/api/auth/signup` (auth host) | Email/password session |
+| GET | `/api/voice/preferences` · PATCH same | Voice + speech language |
+| POST | `/api/chat` | One-shot reply when `Accept` is not ndjson |
+| GET/POST/DELETE | `/api/conversations` | List, read (`?id=`), delete |
+| GET/POST/PATCH/DELETE | `/api/memory` | Memories, companion, reset (`scope: "all"`) |
+| GET/POST | `/api/scenes` · PATCH `/api/scenes/preferences` · DELETE `/api/scenes/{id}` | Scene library |
+| GET | `/api/scenes/{id}/image` | Public scene image/thumbnail |
+| POST | `/api/stt` (multipart `file`, optional `language`) | Speech → text |
+| POST | `/api/tts` (`{text, language, voiceId?}`) | MP3 reply audio |
+| GET/PATCH | `/api/custom-instructions` | Persona instructions |
+
+Chat is intentionally one-shot (no NDJSON streaming): the UI shows a typing indicator, then the full
+reply, then the spoken audio. Text chat remains usable if TTS fails.
+
+## Privacy & security notes
+
+- Bearer token: Android Keystore AES/GCM, never plaintext on disk, never logged.
+- Chat cache: last 160 non-pending messages in app-private SharedPreferences; cleared on sign-out.
+- Cleartext HTTP is blocked by a network security config except `localhost`, `127.0.0.1`, and
+  `10.0.2.2` for local development.
+- No analytics SDKs, no third-party trackers, no embedded provider keys.
+
+## Known limitations / next steps
+
+- No Live2D model: the character is a custom animated Compose orb over scene backgrounds.
+- Google sign-in needs the vivianAuth bridge described above.
+- Chat replies arrive at once rather than token-by-token.
+- Conversation history is capped at the server's 50-per-page list; pagination is not wired to the UI.
+- A `release` build still needs your own signing config (`isMinifyEnabled = false` today).
