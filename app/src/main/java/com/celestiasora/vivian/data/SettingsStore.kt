@@ -48,6 +48,38 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_VOICE_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_VOICE_ID, value).apply()
 
+    /** Active Live2D model key as `"{packId}:{manifestPath}"`; local-first. */
+    var activeModelId: String?
+        get() = prefs.getString(KEY_ACTIVE_MODEL, null)
+        set(value) = prefs.edit().putString(KEY_ACTIVE_MODEL, value).apply()
+
+    /** Texture-downscale preference for the Live2D stage: `auto`, `1024`, ... */
+    var textureQuality: String
+        get() = prefs.getString(KEY_TEXTURE_QUALITY, "auto") ?: "auto"
+        set(value) = prefs.edit().putString(KEY_TEXTURE_QUALITY, value).apply()
+
+    /** Expression names the user picked to restore on load. */
+    var activeExpressions: Set<String>
+        get() {
+            val raw = prefs.getString(KEY_ACTIVE_EXPRESSIONS, null) ?: return emptySet()
+            return try {
+                val array = JSONArray(raw)
+                buildSet {
+                    for (i in 0 until array.length()) {
+                        val value = array.optString(i)
+                        if (value.isNotBlank()) add(value)
+                    }
+                }
+            } catch (_: Exception) {
+                emptySet()
+            }
+        }
+        set(value) {
+            val array = JSONArray()
+            value.filter { it.isNotBlank() }.forEach { array.put(it) }
+            prefs.edit().putString(KEY_ACTIVE_EXPRESSIONS, array.toString()).apply()
+        }
+
     fun loadChat(): ChatCache? {
         val raw = prefs.getString(KEY_CHAT, null) ?: return null
         return try {
@@ -82,11 +114,20 @@ class SettingsStore(context: Context) {
         if (conversationId.isBlank()) return
         try {
             val array = JSONArray()
-            messages.asSequence()
-                .filter { !it.pending && !it.failed && it.text.isNotBlank() }
-                .toList()
-                .takeLast(MAX_CACHED_MESSAGES)
-                .forEach { message ->
+            // SharedPreferences keeps the whole file in memory, so the cache is
+            // bounded by characters rather than by message count alone; long
+            // replies must not push the prefs file into the megabytes.
+            var budget = MAX_CACHE_CHARS
+            val recent = ArrayDeque<ChatMessage>()
+            for (message in messages.asReversed()) {
+                if (message.pending || message.failed || message.text.isBlank()) continue
+                if (recent.size >= MAX_CACHED_MESSAGES) break
+                val cost = message.text.length.coerceAtMost(MAX_CACHED_TEXT) + 160
+                if (cost > budget && recent.isNotEmpty()) break
+                budget -= cost
+                recent.addFirst(message)
+            }
+            recent.forEach { message ->
                     array.put(
                         JSONObject()
                             .put("id", message.id)
@@ -127,9 +168,13 @@ class SettingsStore(context: Context) {
         private const val KEY_ACTIVE_SCENE = "active_scene"
         private const val KEY_INSTRUCTIONS = "instructions"
         private const val KEY_VOICE_ID = "voice_id"
+        private const val KEY_ACTIVE_MODEL = "active_model"
+        private const val KEY_TEXTURE_QUALITY = "texture_quality"
+        private const val KEY_ACTIVE_EXPRESSIONS = "active_expressions"
         private const val KEY_CHAT = "chat_cache"
-        private const val MAX_CACHED_MESSAGES = 160
+        private const val MAX_CACHED_MESSAGES = 200
         private const val MAX_CACHED_TEXT = 16_000
+        private const val MAX_CACHE_CHARS = 320_000
 
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')

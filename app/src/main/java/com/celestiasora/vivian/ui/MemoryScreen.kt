@@ -1,6 +1,8 @@
 package com.celestiasora.vivian.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,16 +12,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -27,12 +30,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,19 +42,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.celestiasora.vivian.data.MemoryItem
+import com.celestiasora.vivian.ui.theme.Accent
 import com.celestiasora.vivian.ui.theme.Blush
-import com.celestiasora.vivian.ui.theme.Lavender
-import com.celestiasora.vivian.ui.theme.Mint
-import com.celestiasora.vivian.ui.theme.Orchid
+import com.celestiasora.vivian.ui.theme.BorderInkSoft
+import com.celestiasora.vivian.ui.theme.DangerInk
+import com.celestiasora.vivian.ui.theme.Ink
+import com.celestiasora.vivian.ui.theme.InkMuted
+import com.celestiasora.vivian.ui.theme.InkSoft
+import com.celestiasora.vivian.ui.theme.SystemSans
 
 @Composable
 fun MemoryScreen(
     state: AppState,
     onBack: () -> Unit,
+    onClose: () -> Unit,
     onRefresh: () -> Unit,
     onSave: (Int?, String, String, Int) -> Unit,
     onDelete: (Int) -> Unit,
@@ -65,69 +70,75 @@ fun MemoryScreen(
     var editing by remember { mutableStateOf<MemoryItem?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
-        StageBackground(scene = null, showScene = false)
-        Column(Modifier.fillMaxSize()) {
-            VivianTopBar(
-                title = "ความทรงจำ",
-                subtitle = "${state.memories.size} เรื่องที่ Vivian จำได้",
-                onBack = onBack,
-                trailing = {
-                    IconButton(onClick = onRefresh, enabled = !state.loadingMemories) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "โหลดใหม่",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    IconButton(onClick = { creating = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "เพิ่มความทรงจำ",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                },
-            )
+    Column(Modifier.fillMaxSize()) {
+        PanelHeader(
+            eyebrow = "Vivian / Memories",
+            title = "Memories",
+            onBack = onBack,
+            onClose = onClose,
+        )
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "companion") { CompanionCard(state) }
-                item(key = "label") { SectionLabel("สิ่งที่ Vivian จดจำ") }
-                if (state.loadingMemories && state.memories.isEmpty()) {
-                    item(key = "loading") {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 15.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "companion") { BondPanel(state) }
+
+            item(key = "label") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("สิ่งที่ Vivian จดจำ")
+                    Spacer(Modifier.weight(1f))
+                    PanelRoundButton(Icons.Rounded.Refresh, "โหลดใหม่", onRefresh)
+                    Spacer(Modifier.width(6.dp))
+                    PanelRoundButton(Icons.Rounded.Add, "เพิ่มความทรงจำ") { creating = true }
+                }
+            }
+
+            if (state.loadingMemories && state.memories.isEmpty()) {
+                item(key = "loading") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = Accent,
+                        )
                     }
                 }
-                if (!state.loadingMemories && state.memories.isEmpty()) {
-                    item(key = "empty") {
-                        EmptyHint("ยังไม่มีความทรงจำ — คุยกับ Vivian แล้วเธอจะจำเอง")
-                    }
-                }
-                items(state.memories, key = { it.id }) { memory ->
-                    MemoryCard(
-                        memory = memory,
-                        onEdit = { editing = memory },
-                        onDelete = { onDelete(memory.id) },
+            }
+
+            if (!state.loadingMemories && state.memories.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        text = "ยังไม่มีอะไรที่ Vivian สังเกตเห็นเลย",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 15.dp),
+                        style = TextStyle(
+                            fontFamily = SystemSans,
+                            fontSize = 12.sp,
+                            lineHeight = 19.sp,
+                            color = InkSoft,
+                        ),
+                        textAlign = TextAlign.Center,
                     )
                 }
-                item(key = "spacer") { Spacer(Modifier.height(16.dp)) }
+            }
+
+            items(state.memories, key = { it.id }) { memory ->
+                MemoryRow(
+                    memory = memory,
+                    onEdit = { editing = memory },
+                    onDelete = { onDelete(memory.id) },
+                )
             }
         }
     }
@@ -148,118 +159,184 @@ fun MemoryScreen(
     }
 }
 
+/** `.bond-panel`: mood word plus the three relationship meters. */
 @Composable
-private fun CompanionCard(state: AppState) {
+private fun BondPanel(state: AppState) {
     val companion = state.companion
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                VivianOrb(66.dp, speaking = state.speaking)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Vivian",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Tag(moodLabel(companion?.mood ?: "calm"), Lavender)
-                        Tag("ความใกล้ชิด ${companion?.familiarity ?: 8}%", Orchid)
-                    }
-                }
-            }
-            if (companion != null) {
-                Spacer(Modifier.height(16.dp))
-                Meter("ความผูกพัน", companion.affinity, Lavender)
-                Spacer(Modifier.height(10.dp))
-                Meter("ความไว้ใจ", companion.trust, Mint)
-                Spacer(Modifier.height(10.dp))
-                Meter("ความสนิท", companion.familiarity, Blush)
-            }
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x80FFFFFF))
+            .border(1.dp, BorderInkSoft, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        BondLine("Mood", moodLabel(companion?.mood ?: "calm"))
+        BondMeter("Affinity", companion?.affinity ?: 22, Accent)
+        BondMeter("Trust", companion?.trust ?: 18, Color(0xFFC084B0))
+        BondMeter("Familiarity", companion?.familiarity ?: 8, Color(0xFF9C86C4))
     }
 }
 
 @Composable
-private fun Meter(label: String, value: Int, color: Color) {
-    val ratio = (value.coerceIn(0, 100)) / 100f
-    Column {
-        Row {
-            Text(
-                text = label,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "${value.coerceIn(0, 100)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = readableAccent(color),
-            )
-        }
-        Spacer(Modifier.height(5.dp))
+private fun BondLine(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
+        )
+        Text(
+            text = value,
+            style = TextStyle(
+                fontFamily = SystemSans,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                color = InkMuted,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun BondMeter(label: String, value: Int, color: Color) {
+    val clamped = value.coerceIn(0, 100)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            modifier = Modifier.width(76.dp),
+            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
+        )
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(6.dp)
+                .weight(1f)
+                .height(5.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                .background(Color(0x14241329))
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(ratio.coerceAtLeast(0.02f))
-                    .height(6.dp)
+                    .fillMaxWidth((clamped / 100f).coerceAtLeast(0.02f))
+                    .height(5.dp)
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.55f), color)))
+                    .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.65f), color)))
             )
         }
+        Text(
+            text = clamped.toString(),
+            modifier = Modifier
+                .width(34.dp)
+                .padding(start = 8.dp),
+            style = TextStyle(
+                fontFamily = SystemSans,
+                fontSize = 12.sp,
+                color = InkMuted,
+                textAlign = TextAlign.End,
+            ),
+        )
     }
 }
 
 @Composable
-private fun MemoryCard(memory: MemoryItem, onEdit: () -> Unit, onDelete: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 8.dp)) {
-            Text(
-                text = memory.memory,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(8.dp))
+private fun PanelRoundButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color(0x14241329))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = Ink, modifier = Modifier.size(15.dp))
+    }
+}
+
+/** `.memory-list article`: icon, bold category, body, edit button. */
+@Composable
+private fun MemoryRow(memory: MemoryItem, onEdit: () -> Unit, onDelete: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x80FFFFFF))
+            .border(1.dp, BorderInkSoft, RoundedCornerShape(14.dp))
+            .padding(start = 12.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Edit,
+            contentDescription = null,
+            tint = InkMuted,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(16.dp),
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Tag(memory.category, Orchid)
-                Spacer(Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    repeat(5) { index ->
-                        Box(
-                            Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (index < memory.importance) Lavender else MaterialTheme.colorScheme.outlineVariant
-                                )
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "แก้ไข",
-                        modifier = Modifier.size(17.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "ลบ",
-                        modifier = Modifier.size(18.dp),
-                        tint = Blush.copy(alpha = 0.85f),
+                Text(
+                    text = memory.category,
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = InkMuted,
+                    ),
+                )
+                Spacer(Modifier.width(6.dp))
+                repeat(5) { index ->
+                    Box(
+                        Modifier
+                            .padding(end = 2.dp)
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(if (index < memory.importance) Accent else Color(0x26241329))
                     )
                 }
             }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = memory.memory,
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = Ink,
+                ),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0x14241329))
+                .clickable(onClick = onEdit)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "แก้ไข",
+                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "ลบ",
+                tint = Color(0xFFA394B3),
+                modifier = Modifier.size(15.dp),
+            )
         }
     }
 }
@@ -272,39 +349,47 @@ private fun MemoryDialog(
 ) {
     var text by remember { mutableStateOf(existing?.memory ?: "") }
     var category by remember { mutableStateOf(existing?.category ?: "general") }
-    var importance by remember { mutableStateOf((existing?.importance ?: 3).toFloat()) }
+    var importance by remember { mutableStateOf(existing?.importance ?: 3) }
     val categories = listOf("general", "preference", "relationship", "event", "goal")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(26.dp),
-        title = { Text(if (existing == null) "เพิ่มความทรงจำ" else "แก้ไขความทรงจำ") },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color(0xFFF9F7FA),
+        title = {
+            Text(
+                text = if (existing == null) "เพิ่มความทรงจำ" else "แก้ไขความทรงจำ",
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    color = Ink,
+                ),
+            )
+        },
         text = {
             Column {
-                OutlinedTextField(
+                WebTextField(
                     value = text,
                     onValueChange = { if (it.length <= 500) text = it },
-                    placeholder = { Text("เช่น ชอบชาเย็นหวานน้อย") },
-                    minLines = 3,
-                    maxLines = 6,
-                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
+                    placeholder = "เช่น ชอบชาเย็นหวานน้อย",
+                    singleLine = false,
+                    minHeight = 96.dp,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "${text.length}/500",
                     modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
+                    textAlign = TextAlign.End,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "หมวดหมู่",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(7.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     categories.take(3).forEach { option ->
                         CategoryChip(option, category == option) { category = option }
@@ -320,40 +405,45 @@ private fun MemoryDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "ความสำคัญ",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                     )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = importance.toInt().toString(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    repeat(5) { index ->
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (index < importance) Accent else Color(0x24241329)
+                                )
+                                .clickable { importance = index + 1 },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = (index + 1).toString(),
+                                style = TextStyle(
+                                    fontFamily = SystemSans,
+                                    fontSize = 9.sp,
+                                    color = if (index < importance) Color.White else InkSoft,
+                                ),
+                            )
+                        }
+                    }
                 }
-                Slider(
-                    value = importance,
-                    onValueChange = { importance = it },
-                    valueRange = 1f..5f,
-                    steps = 3,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(existing?.id, text.trim(), category, importance.toInt()) },
+                onClick = { onSave(existing?.id, text.trim(), category, importance) },
                 enabled = text.isNotBlank(),
             ) {
-                Text("บันทึก", color = MaterialTheme.colorScheme.primary)
+                Text("บันทึก", color = InkMuted)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("ยกเลิก", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ยกเลิก", color = InkSoft)
             }
         },
     )
@@ -361,21 +451,23 @@ private fun MemoryDialog(
 
 @Composable
 private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (selected) Lavender.copy(alpha = 0.9f) else glassFill(0.07f),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (selected) Color.Transparent else glassBorder(),
-        ),
+    Box(
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(CircleShape)
+            .background(if (selected) Color(0xFFE0D6FF) else Color(0x8CFFFFFF))
+            .border(
+                1.dp,
+                if (selected) Color(0x80B98AD6) else Color(0x26241329),
+                CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) Color(0xFF241329) else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

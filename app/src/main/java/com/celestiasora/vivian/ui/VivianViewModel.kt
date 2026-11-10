@@ -11,6 +11,9 @@ import com.celestiasora.vivian.data.Attachment
 import com.celestiasora.vivian.data.ChatMessage
 import com.celestiasora.vivian.data.CompanionSnapshot
 import com.celestiasora.vivian.data.ConversationSummary
+import com.celestiasora.vivian.data.CloudModelPack
+import com.celestiasora.vivian.data.Live2dStore
+import com.celestiasora.vivian.data.LocalModelPack
 import com.celestiasora.vivian.data.MemoryItem
 import com.celestiasora.vivian.data.SceneItem
 import com.celestiasora.vivian.data.Screen
@@ -20,9 +23,11 @@ import com.celestiasora.vivian.data.ThemeMode
 import com.celestiasora.vivian.data.VivianApi
 import com.celestiasora.vivian.media.AudioRecorder
 import com.celestiasora.vivian.media.ImageTools
+import com.celestiasora.vivian.media.SpeechText
 import com.celestiasora.vivian.media.TtsPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +39,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalTime
 import java.util.UUID
+import java.io.File
 
 data class AppState(
     val booting: Boolean = true,
@@ -55,6 +61,7 @@ data class AppState(
     val sending: Boolean = false,
     val recording: Boolean = false,
     val recordSeconds: Int = 0,
+    val audioLevel: Float = 0f,
     val transcribing: Boolean = false,
     val speaking: Boolean = false,
     val loadingConversations: Boolean = false,
@@ -69,6 +76,19 @@ data class AppState(
     val customInstructions: String = "",
     val savingInstructions: Boolean = false,
     val resetting: Boolean = false,
+    // Live2D model packages synced from cloud storage (R2 blobs).
+    val models: List<CloudModelPack> = emptyList(),
+    val loadingModels: Boolean = false,
+    val syncingModelId: String? = null,
+    val modelSyncProgress: Int = 0,
+    val activeModelId: String? = null,
+    val syncedModelPacks: Map<String, LocalModelPack> = emptyMap(),
+    val modelUsage: String? = null,
+    val uploadingModel: Boolean = false,
+    val modelUploadProgress: Int = 0,
+    val textureQuality: String = "auto",
+    val activeExpressions: Set<String> = emptySet(),
+    val stageResetKey: Int = 0,
     val signingIn: Boolean = false,
     val authError: String? = null,
     val errorBanner: String? = null,
@@ -81,6 +101,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsStore(app)
     private val tokens = SecureTokenStore(app)
     private val api = VivianApi(settings, tokens)
+    private val live2d = Live2dStore(app)
     private val recorder = AudioRecorder(app)
     private val tts = TtsPlayer(app)
     private val thumbnails = LruCache<String, ImageBitmap>(32)
@@ -90,6 +111,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private var persistJob: Job? = null
     private var backgroundJob: Job? = null
 
+    /** Cursor for `/api/conversations`; null means the last page is loaded. */
+    private var conversationOffset: Int? = null
+
     private val _state = MutableStateFlow(
         AppState(
             baseUrl = settings.baseUrl,
@@ -98,6 +122,11 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             muted = settings.muted,
             themeMode = parseTheme(settings.themeMode),
             customInstructions = settings.cachedInstructions,
+            activeSceneId = settings.activeSceneId,
+            activeModelId = settings.activeModelId,
+            syncedModelPacks = live2d.syncedPacks(),
+            textureQuality = settings.textureQuality,
+            activeExpressions = settings.activeExpressions,
         )
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -106,6 +135,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     val background: StateFlow<ImageBitmap?> = _background.asStateFlow()
 
     init {
+        recorder.onAmplitude = { amp ->
+            _state.update { it.copy(audioLevel = amp) }
+        }
         viewModelScope.launch {
             tts.speaking.collect { speaking -> _state.update { it.copy(speaking = speaking) } }
         }
@@ -163,9 +195,31 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: Exception) {
             // Keep the last cached instructions.
         }
-        refreshConversationsInternal()
-        refreshMemoriesInternal()
-        refreshScenesInternal()
+        try {
+            // Google sign-in arrives through a deep link that cannot carry the
+            // email, so ask vivianAuth who the session belongs to.
+            val user = withContext(Dispatchers.IO) { api.currentUser() }
+            val email = user?.email?.trim().orEmpty()
+            if (email.isNotBlank() && email != settings.email) {
+                settings.email = email
+                _state.update { it.copy(email = email) }
+            }
+        } catch (error: ApiException) {
+            if (error.status == 401) {
+                forceSignOut(error.message)
+                return
+            }
+        } catch (_: Exception) {
+            // Offline: keep the cached account label.
+        }
+        // The three warm-up reads are independent; run them together so a cold
+        // start costs one round trip instead of three.
+        coroutineScope {
+            launch { refreshConversationsInternal() }
+            launch { refreshMemoriesInternal() }
+            launch { refreshScenesInternal() }
+            launch { autoSyncActiveModel() }
+        }
     }
 
     // ------------------------------------------------------------------ auth
@@ -230,7 +284,15 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         tokens.save(token)
-        _state.update { it.copy(token = token, booting = false, authError = null, signingIn = false) }
+        _state.update {
+            it.copy(
+                token = token,
+                email = settings.email,
+                booting = false,
+                authError = null,
+                signingIn = false,
+            )
+        }
         val cache = settings.loadChat()
         if (cache != null) {
             _state.update {
@@ -283,10 +345,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         tts.stop()
         recorder.cancel()
         recordTicker?.cancel()
+        persistJob?.cancel()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { api.logout() } }
             tokens.clear()
             settings.clearChat()
+            conversationOffset = null
             _background.value = null
             _state.update {
                 AppState(
@@ -306,8 +370,11 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         tts.stop()
         recorder.cancel()
         recordTicker?.cancel()
+        // A queued cache write would otherwise restore the signed-out chat.
+        persistJob?.cancel()
         tokens.clear()
         settings.clearChat()
+        conversationOffset = null
         _background.value = null
         _state.update {
             it.copy(
@@ -414,10 +481,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 persist()
                 speak(result.text)
             } catch (error: Exception) {
-                if (error is ApiException && error.status == 401) {
-                    forceSignOut(error.message)
-                    return@launch
-                }
+                if (signOutIfAuth(error)) return@launch
                 _state.update { state ->
                     state.copy(
                         messages = state.messages
@@ -490,7 +554,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun stopRecording() {
         if (!_state.value.recording) return
         recordTicker?.cancel()
-        _state.update { it.copy(recording = false, recordSeconds = 0, transcribing = true) }
+        _state.update { it.copy(recording = false, recordSeconds = 0, audioLevel = 0f, transcribing = true) }
         viewModelScope.launch {
             val file = recorder.stop()
             if (file == null) {
@@ -509,9 +573,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (error: Exception) {
-                if (error is ApiException && error.status == 401) {
-                    forceSignOut(error.message)
-                } else {
+                if (!signOutIfAuth(error)) {
                     _state.update { it.copy(toast = readable(error)) }
                 }
             } finally {
@@ -524,18 +586,20 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelRecording() {
         recordTicker?.cancel()
         recorder.cancel()
-        _state.update { it.copy(recording = false, recordSeconds = 0) }
+        _state.update { it.copy(recording = false, recordSeconds = 0, audioLevel = 0f) }
     }
 
     private fun speak(text: String) {
         val current = _state.value
         if (current.muted || text.isBlank()) return
+        val speech = SpeechText.trimForSpeech(text)
+        if (speech.isBlank()) return
         viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
-                    api.textToSpeech(text, current.language, settings.voiceId.takeIf { it.isNotBlank() })
+                    api.textToSpeech(speech, current.language, settings.voiceId.takeIf { it.isNotBlank() })
                 }
-                tts.play(bytes, cacheKey = "$current.language:${text.take(4_000)}")
+                tts.play(bytes, cacheKey = "$current.language:${settings.voiceId}:$speech")
             } catch (_: Exception) {
                 // Voice failures never block text chat.
             }
@@ -592,10 +656,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 persist()
             } catch (error: Exception) {
+                if (signOutIfAuth(error)) return@launch
                 _state.update {
                     it.copy(loadingMessages = false, errorBanner = readable(error))
                 }
-                if (error is ApiException && error.status == 401) forceSignOut(error.message)
             }
         }
     }
@@ -604,21 +668,40 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { refreshConversationsInternal() }
     }
 
-    private suspend fun refreshConversationsInternal() {
+    /** Appends the next page of cloud conversations (no-op when exhausted). */
+    fun loadMoreConversations() {
+        if (conversationOffset == null) return
+        viewModelScope.launch { refreshConversationsInternal(loadMore = true) }
+    }
+
+    private suspend fun refreshConversationsInternal(loadMore: Boolean = false) {
         if (_state.value.token == null) return
-        _state.update { it.copy(loadingConversations = true) }
+        val offset = if (loadMore) conversationOffset ?: return else 0
+        if (!loadMore) _state.update { it.copy(loadingConversations = true) }
         try {
-            val list = withContext(Dispatchers.IO) { api.listConversations() }
-            _state.update {
-                it.copy(
-                    conversations = list,
-                    cloudIds = it.cloudIds + list.map { conversation -> conversation.id },
+            val page = withContext(Dispatchers.IO) { api.listConversations(offset) }
+            conversationOffset = page.nextOffset
+            _state.update { state ->
+                val known = state.conversations.map { conversation -> conversation.id }.toSet()
+                val merged = if (loadMore) {
+                    state.conversations + page.items.filterNot { it.id in known }
+                } else {
+                    // The fresh page wins for the entries it contains. Everything
+                    // else is kept: chats started offline or mid-send only exist
+                    // locally, and older cloud pages must not disappear just
+                    // because the list was refreshed.
+                    val serverIds = page.items.map { conversation -> conversation.id }.toSet()
+                    page.items + state.conversations.filterNot { it.id in serverIds }
+                }
+                state.copy(
+                    conversations = merged.sortedByDescending { it.updatedAt },
+                    cloudIds = state.cloudIds + page.items.map { it.id },
                     loadingConversations = false,
                 )
             }
         } catch (error: Exception) {
             _state.update { it.copy(loadingConversations = false) }
-            if (error is ApiException && error.status == 401) forceSignOut(error.message)
+            signOutIfAuth(error)
         }
     }
 
@@ -636,7 +719,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (wasActive) startNewConversationInternal()
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -685,7 +770,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -701,7 +788,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -742,7 +831,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 loadBackgroundFor(id)
                 _state.update { it.copy(toast = if (id == null) "ปิดฉากแล้ว" else "เปลี่ยนฉากแล้ว") }
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -769,7 +860,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 refreshScenesInternal()
                 _state.update { it.copy(toast = "เพิ่มฉากแล้ว") }
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -795,7 +888,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 refreshScenesInternal()
                 _state.update { it.copy(toast = "เพิ่มฉากแล้ว") }
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -814,8 +909,245 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(scenes = it.scenes.filterNot { scene -> scene.id == id }, toast = "ลบฉากแล้ว")
                 }
             } catch (error: Exception) {
-                _state.update { it.copy(toast = readable(error)) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
+        }
+    }
+
+    // ---------------------------------------------------------- live2d models
+
+    /** "Reload model" — refresh panel data on the next chat frame. */
+    fun reloadModel() {
+        refreshModels()
+        _state.update { it.copy(toast = "โหลดโมเดลใหม่แล้ว") }
+    }
+
+    /** "Reset position & zoom" — asks the stage to re-fit. */
+    fun resetModelPosition() {
+        _state.update {
+            it.copy(
+                stageResetKey = it.stageResetKey + 1,
+                toast = "รีเซ็ตตำแหน่งและซูมแล้ว",
+            )
+        }
+    }
+
+    fun refreshModels() {
+        if (_state.value.loadingModels || _state.value.token == null) return
+        viewModelScope.launch {
+            _state.update { it.copy(loadingModels = true) }
+            try {
+                val (packs, usage) = withContext(Dispatchers.IO) { api.getModels() }
+                // Older builds indexed packs without expressions/motions;
+                // rebuild those entries from the extracted manifest.
+                val repaired = withContext(Dispatchers.IO) {
+                    val synced = live2d.syncedPacks()
+                    synced.forEach { (packId, pack) ->
+                        if (pack.expressions.isEmpty() && pack.motionGroups.isEmpty()) {
+                            live2d.reindex(packId)
+                        }
+                    }
+                    live2d.syncedPacks()
+                }
+                _state.update {
+                    it.copy(
+                        models = packs,
+                        loadingModels = false,
+                        modelUsage = usage,
+                        syncedModelPacks = repaired,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(loadingModels = false) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+            }
+        }
+    }
+
+    fun setTextureQuality(value: String) {
+        settings.textureQuality = value
+        _state.update { it.copy(textureQuality = value) }
+    }
+
+    fun toggleExpression(name: String) {
+        val current = _state.value.activeExpressions
+        val next = if (name in current) current - name else current + name
+        settings.activeExpressions = next
+        _state.update { it.copy(activeExpressions = next) }
+    }
+
+    /** SAF-picked `.zip` import — mirrors the web upload flow end to end. */
+    fun uploadModelZip(uri: Uri) {
+        if (_state.value.uploadingModel || _state.value.syncingModelId != null) return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            _state.update { it.copy(uploadingModel = true, modelUploadProgress = 0) }
+            val zip = File(app.cacheDir, "import-${System.currentTimeMillis()}.zip")
+            try {
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        zip.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw ApiException(0, "เปิดไฟล์ไม่สำเร็จ")
+                    if (zip.length() < 1 || zip.length() > 0x20000000L) {
+                        throw ApiException(502, "ไฟล์ต้องเป็น .zip ขนาดไม่เกิน 512 MB")
+                    }
+                }
+                val manifests = withContext(Dispatchers.IO) { live2d.collectManifests(zip) }
+                val packName = manifests.firstOrNull()?.name ?: "model"
+                val packId = withContext(Dispatchers.IO) {
+                    val draft = api.createModelUpload(zip.length(), manifests)
+                    api.uploadModelPackage(
+                        zip,
+                        draft.id,
+                    ) { percent -> _state.update { it.copy(modelUploadProgress = percent) } }
+                    api.finalizeModelUpload(draft.id)
+                    draft.id
+                }
+                val manifestPath = manifests.first().path
+                downloadPack(packId, packName, manifestPath)
+                reinstallModelPreference("$packId:$manifestPath")
+                _state.update {
+                    it.copy(
+                        syncedModelPacks = live2d.syncedPacks(),
+                        toast = "อัปโหลดและซิงก์โมเดล \"$packName\" แล้ว",
+                    )
+                }
+                refreshModels()
+            } catch (error: Exception) {
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+            } finally {
+                zip.delete()
+                _state.update { it.copy(uploadingModel = false, modelUploadProgress = 0) }
+            }
+        }
+    }
+
+    fun syncModel(packId: String) {
+        if (_state.value.syncingModelId != null) return
+        val pack = _state.value.models.find { it.id == packId } ?: return
+        val modelId = _state.value.activeModelId
+            ?.takeIf { it.startsWith("$packId:") }
+            ?: pack.manifests.firstOrNull()?.let { "$packId:${it.path}" }
+            ?: return
+        val manifestPath = modelId.removePrefix("$packId:")
+        viewModelScope.launch {
+            try {
+                downloadPack(packId, pack.name, manifestPath)
+                reinstallModelPreference(modelId)
+                _state.update {
+                    it.copy(
+                        syncedModelPacks = live2d.syncedPacks(),
+                        toast = "ซิงก์โมเดล \"${pack.name}\" แล้ว",
+                    )
+                }
+            } catch (error: Exception) {
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+            } finally {
+                _state.update { it.copy(syncingModelId = null, modelSyncProgress = 0) }
+            }
+        }
+    }
+
+    fun selectModel(modelId: String) {
+        if (_state.value.activeModelId == modelId) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.setModelPreference(modelId) }
+                settings.activeModelId = modelId
+                _state.update { it.copy(activeModelId = modelId, toast = "เลือกโมเดลแล้ว") }
+            } catch (error: Exception) {
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+            }
+        }
+    }
+
+    fun deleteModelPack(packId: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.deleteModel(packId) }
+            } catch (error: Exception) {
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+                return@launch
+            }
+            withContext(Dispatchers.IO) { live2d.delete(packId) }
+            val activeRemoved = _state.value.activeModelId?.startsWith("$packId:") == true
+            _state.update {
+                it.copy(
+                    models = it.models.filterNot { pack -> pack.id == packId },
+                    syncedModelPacks = it.syncedModelPacks - packId,
+                    activeModelId = if (activeRemoved) null else it.activeModelId,
+                    toast = "ลบแพ็กโมเดลแล้ว",
+                )
+            }
+            if (activeRemoved) settings.activeModelId = null
+        }
+    }
+
+    /** Re-send the preference only when the server-side state disagrees. */
+    private suspend fun reinstallModelPreference(modelId: String) {
+        if (_state.value.activeModelId != modelId) {
+            try {
+                withContext(Dispatchers.IO) { api.setModelPreference(modelId) }
+            } catch (_: Exception) {
+                // A failed preference write must not fail a finished download.
+            }
+        }
+        settings.activeModelId = modelId
+        _state.update { it.copy(activeModelId = modelId) }
+    }
+
+    private suspend fun downloadPack(packId: String, name: String, manifestPath: String): LocalModelPack {
+        _state.update { it.copy(syncingModelId = packId, modelSyncProgress = 0) }
+        val ticket = withContext(Dispatchers.IO) { api.getModelDownload(packId) }
+        val zip = File(getApplication<Application>().cacheDir, "model-${packId.hashCode()}.zip")
+        try {
+            withContext(Dispatchers.IO) {
+                api.downloadModelPackage(ticket, zip) { percent ->
+                    _state.update { it.copy(modelSyncProgress = percent) }
+                }
+            }
+            return withContext(Dispatchers.IO) { live2d.extract(packId, name, zip) }
+        } finally {
+            zip.delete()
+        }
+    }
+
+    /** Boot warm-up: the active model must exist on this device. */
+    private suspend fun autoSyncActiveModel() {
+        if (_state.value.token == null || _state.value.syncingModelId != null) return
+        val modelId = settings.activeModelId ?: return
+        val packId = modelId.substringBefore(':')
+        val dir = live2d.packDir(packId)
+        if (dir.isDirectory && !dir.listFiles().isNullOrEmpty()) return
+        try {
+            val (packs, usage) = withContext(Dispatchers.IO) { api.getModels() }
+            _state.update { it.copy(models = packs, modelUsage = usage) }
+        } catch (error: Exception) {
+            if (!signOutIfAuth(error)) return
+        }
+        val pack = _state.value.models.find { it.id == packId } ?: return
+        val manifestPath = modelId.removePrefix("$packId:").takeIf { it.isNotBlank() }
+            ?: pack.manifests.firstOrNull()?.path
+            ?: return
+        try {
+            downloadPack(packId, pack.name, manifestPath)
+            _state.update { it.copy(syncedModelPacks = live2d.syncedPacks()) }
+        } catch (_: Exception) {
+            // Offline or server hiccup; the UI shows the pack as missing.
+        } finally {
+            _state.update { it.copy(syncingModelId = null, modelSyncProgress = 0) }
         }
     }
 
@@ -891,7 +1223,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(customInstructions = clean, savingInstructions = false, toast = "บันทึกคำสั่งแล้ว")
                 }
             } catch (error: Exception) {
-                _state.update { it.copy(savingInstructions = false, toast = readable(error)) }
+                _state.update { it.copy(savingInstructions = false) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -903,6 +1238,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         settings.baseUrl = normalized
+        persistJob?.cancel()
+        conversationOffset = null
         _state.update {
             it.copy(
                 baseUrl = normalized,
@@ -926,8 +1263,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 withContext(Dispatchers.IO) { api.resetCompanion() }
                 tts.stop()
+                persistJob?.cancel()
                 settings.clearChat()
                 settings.activeSceneId = null
+                conversationOffset = null
                 _background.value = null
                 _state.update {
                     it.copy(
@@ -948,7 +1287,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 refreshConversationsInternal()
                 refreshScenesInternal()
             } catch (error: Exception) {
-                _state.update { it.copy(resetting = false, toast = readable(error)) }
+                _state.update { it.copy(resetting = false) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
             }
         }
     }
@@ -1025,6 +1367,19 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private fun readable(error: Throwable): String = when (error) {
         is ApiException -> error.message
         else -> "เกิดข้อผิดพลาด ลองอีกครั้งนะคะ"
+    }
+
+    /**
+     * Central session guard: a 401 from any endpoint means the stored bearer is
+     * dead, so every caller must drop to the login screen instead of showing a
+     * generic toast and leaving a broken session in place.
+     */
+    private fun signOutIfAuth(error: Throwable): Boolean {
+        if (error is ApiException && error.status == 401) {
+            forceSignOut(error.message)
+            return true
+        }
+        return false
     }
 
     private fun parseTheme(raw: String): ThemeMode = runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.DARK)

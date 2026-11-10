@@ -16,3 +16,6 @@ wrapper-log.txt
 gh-auth.log
 .kotlin/
 screenshot-*.png
+/*.png
+*.log
+web-ref.css

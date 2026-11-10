@@ -1,7 +1,8 @@
 package com.celestiasora.vivian.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,20 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -47,38 +40,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.celestiasora.vivian.data.ThemeMode
-import com.celestiasora.vivian.ui.theme.Blush
-import com.celestiasora.vivian.ui.theme.Lavender
-import com.celestiasora.vivian.ui.theme.Mint
-import com.celestiasora.vivian.ui.theme.Orchid
-import com.celestiasora.vivian.ui.theme.Plum
-import com.celestiasora.vivian.ui.theme.PlumDeep
-
-private data class LanguageOption(val code: String, val label: String, val native: String)
-
-private val LANGUAGE_OPTIONS = listOf(
-    LanguageOption("global", "Global", "AUTO"),
-    LanguageOption("th", "Thai", "ไทย"),
-    LanguageOption("en", "English", "EN"),
-    LanguageOption("ja", "Japanese", "日本語"),
-    LanguageOption("ko", "Korean", "한국어"),
-    LanguageOption("zh", "Chinese", "中文"),
-)
+import androidx.compose.ui.unit.sp
+import com.celestiasora.vivian.ui.theme.Accent
+import com.celestiasora.vivian.ui.theme.BorderInkSoft
+import com.celestiasora.vivian.ui.theme.DangerInk
+import com.celestiasora.vivian.ui.theme.Ink
+import com.celestiasora.vivian.ui.theme.InkMuted
+import com.celestiasora.vivian.ui.theme.InkSoft
+import com.celestiasora.vivian.ui.theme.SystemSans
 
 @Composable
 fun SettingsScreen(
     state: AppState,
     onBack: () -> Unit,
+    onClose: () -> Unit,
     onLanguage: (String) -> Unit,
     onMuted: (Boolean) -> Unit,
-    onTheme: (ThemeMode) -> Unit,
     onSaveInstructions: (String) -> Unit,
     onSetBaseUrl: (String) -> Unit,
     onReset: () -> Unit,
@@ -96,187 +80,133 @@ fun SettingsScreen(
     }
     LaunchedEffect(state.baseUrl) { baseUrl = state.baseUrl }
 
-    Box(Modifier.fillMaxSize()) {
-        StageBackground(scene = null, showScene = false)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            item(key = "bar") {
-                VivianTopBar(
-                    title = "ตั้งค่า",
-                    subtitle = state.email.ifBlank { "บัญชี Vivian" },
-                    onBack = onBack,
-                )
-            }
+    Column(Modifier.fillMaxSize()) {
+        PanelHeader(
+            eyebrow = "Vivian / Settings",
+            title = "Settings",
+            onBack = onBack,
+            onClose = onClose,
+        )
 
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 15.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             item(key = "account") {
-                SettingsSection("บัญชี") {
+                Section("บัญชี") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .background(Lavender.copy(alpha = 0.16f), CircleShape),
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color(0xFFE0D6FF), Color(0xFFB98AD6))
+                                    )
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = state.email.take(1).uppercase().ifBlank { "V" },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                style = TextStyle(fontFamily = SystemSans, fontSize = 15.sp, color = Ink),
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = state.email.ifBlank { "เซสชันที่วางโทเคน" },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "เข้าสู่ระบบอยู่",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = readableAccent(Mint),
+                                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Color(0xFF7C9A86)),
                             )
                         }
-                        OutlinedButton(
-                            onClick = { confirmSignOut = true },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x8CFFFFFF))
+                                .border(1.dp, Color(0x26241329), RoundedCornerShape(999.dp))
+                                .clickable { confirmSignOut = true }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Logout,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "ออก",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Logout,
+                                    contentDescription = null,
+                                    tint = InkSoft,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "ออก",
+                                    style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
+                                )
+                            }
                         }
-                    }
-                }
-            }
-
-            item(key = "voice") {
-                SettingsSection("เสียงของ Vivian") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "อ่านข้อความออกเสียง",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "ปิดไว้ได้ถ้าอยากคุยเงียบ ๆ",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = !state.muted,
-                            onCheckedChange = { onMuted(!it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Plum,
-                                checkedTrackColor = Lavender,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                            ),
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "ภาษาพูดและคำตอบ",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        LANGUAGE_OPTIONS.forEach { option ->
-                            LanguageChip(
-                                option = option,
-                                selected = state.language == option.code,
-                                onClick = { onLanguage(option.code) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "appearance") {
-                SettingsSection("รูปลักษณ์") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeOption(
-                            label = "มืด",
-                            icon = Icons.Rounded.DarkMode,
-                            selected = state.themeMode == ThemeMode.DARK,
-                            modifier = Modifier.weight(1f),
-                        ) { onTheme(ThemeMode.DARK) }
-                        ThemeOption(
-                            label = "สว่าง",
-                            icon = Icons.Rounded.LightMode,
-                            selected = state.themeMode == ThemeMode.LIGHT,
-                            modifier = Modifier.weight(1f),
-                        ) { onTheme(ThemeMode.LIGHT) }
-                        ThemeOption(
-                            label = "ระบบ",
-                            icon = Icons.Rounded.SettingsBrightness,
-                            selected = state.themeMode == ThemeMode.SYSTEM,
-                            modifier = Modifier.weight(1f),
-                        ) { onTheme(ThemeMode.SYSTEM) }
                     }
                 }
             }
 
             item(key = "instructions") {
-                SettingsSection("คำสั่งเฉพาะตัว") {
+                Section("คำสั่งเฉพาะตัว") {
                     Text(
-                        text = "บอก Vivian ว่าควรพูดคุยกับคุณแบบไหน — มีผลกับการตอบทุกครั้ง",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "บอก Vivian ว่าควรพูดคุยกับคุณแบบไหน — บันทึกไว้ในบัญชีและซิงก์ทุกอุปกรณ์",
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 17.sp, color = InkSoft),
                     )
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
+                    WebTextField(
                         value = instructions,
                         onValueChange = { if (it.length <= 2_000) instructions = it },
-                        placeholder = { Text("เช่น เรียกฉันว่าฮัทโอะ พูดตรง ๆ ไม่ต้องหวานมาก") },
-                        minLines = 4,
-                        maxLines = 9,
-                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
+                        placeholder = "เช่น เรียกฉันว่าฮัทโอะ พูดตรง ๆ ไม่ต้องหวานมาก",
+                        singleLine = false,
+                        minHeight = 96.dp,
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(7.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "${instructions.length}/2000",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (instructions.length > 1_900) readableAccent(Blush) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "${instructions.length} / 2000",
+                            style = TextStyle(
+                                fontFamily = SystemSans,
+                                fontSize = 10.sp,
+                                color = if (instructions.length > 1_900) DangerInk else InkSoft,
+                            ),
                         )
                         Spacer(Modifier.weight(1f))
-                        Button(
-                            onClick = { onSaveInstructions(instructions) },
-                            enabled = !state.savingInstructions && instructions.trim() != state.customInstructions.trim(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Lavender,
-                                contentColor = Plum,
-                            ),
+                        val canSave = !state.savingInstructions && instructions.trim() != state.customInstructions.trim()
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (canSave) Ink else Color(0x14241329))
+                                .clickable(enabled = canSave) { onSaveInstructions(instructions) }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             if (state.savingInstructions) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
-                                    color = Plum,
+                                    color = Color(0xFFF2ECF7),
                                 )
                             } else {
-                                Text("บันทึก", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = "บันทึก",
+                                    style = TextStyle(
+                                        fontFamily = SystemSans,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
+                                        color = if (canSave) Color(0xFFF2ECF7) else InkSoft,
+                                    ),
+                                )
                             }
                         }
                     }
@@ -284,68 +214,86 @@ fun SettingsScreen(
             }
 
             item(key = "server") {
-                SettingsSection("เซิร์ฟเวอร์") {
-                    OutlinedTextField(
+                Section("เซิร์ฟเวอร์") {
+                    WebTextField(
                         value = baseUrl,
                         onValueChange = { baseUrl = it },
-                        label = { Text("Vivian API") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
+                        placeholder = "https://vivianlabs.vercel.app",
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "ค่าเริ่มต้น: vivianlabs.vercel.app",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
-                            onClick = { onSetBaseUrl(baseUrl) },
-                            enabled = baseUrl.trim() != state.baseUrl,
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 32.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x14241329))
+                                .clickable(enabled = baseUrl.trim() != state.baseUrl && baseUrl.isNotBlank()) {
+                                    onSetBaseUrl(baseUrl)
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text("ใช้ที่อยู่นี้", color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = "ใช้ที่อยู่นี้",
+                                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
+                            )
                         }
                     }
+                    Spacer(Modifier.height(5.dp))
                     Text(
                         text = "ใช้ http ได้เฉพาะ localhost / 10.0.2.2 สำหรับทดสอบ",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft.copy(alpha = 0.8f)),
                     )
                 }
             }
 
             item(key = "danger") {
-                SettingsSection("รีเซ็ต") {
+                Section("รีเซ็ต Vivian") {
                     Text(
-                        text = "ลบความทรงจำ บทสนทนา และฉากทั้งหมด แล้วเริ่มต้นใหม่กับ Vivian",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "ลบความทรงจำ บทสนทนา และฉากทั้งหมด แล้วเริ่มต้นใหม่กับ Vivian การกระทำนี้ย้อนกลับไม่ได้",
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 17.sp, color = InkSoft),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = { confirmReset = true },
-                        enabled = !state.resetting,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Blush.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth(),
+                    Spacer(Modifier.height(11.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, DangerInk.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                            .clickable(enabled = !state.resetting) { confirmReset = true }
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (state.resetting) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
-                                color = readableAccent(Blush),
+                                color = DangerInk,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = readableAccent(Blush),
+                                modifier = Modifier.size(15.dp),
+                                tint = DangerInk,
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("รีเซ็ต Vivian", color = readableAccent(Blush))
+                            Text(
+                                text = "รีเซ็ตความทรงจำ",
+                                style = TextStyle(
+                                    fontFamily = SystemSans,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    color = DangerInk,
+                                ),
+                            )
                         }
                     }
                 }
@@ -355,18 +303,20 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
+                        .padding(top = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         text = "Vivian for Android · 1.0.0",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft.copy(alpha = 0.7f)),
                     )
                     Text(
                         text = "ข้อมูลความทรงจำซิงก์กับเว็บและเดสก์ท็อป",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        style = TextStyle(
+                            fontFamily = SystemSans,
+                            fontSize = 10.sp,
+                            color = InkSoft.copy(alpha = 0.7f),
+                        ),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -375,126 +325,87 @@ fun SettingsScreen(
     }
 
     if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            shape = RoundedCornerShape(26.dp),
-            title = { Text("รีเซ็ต Vivian?") },
-            text = {
-                Text("ความทรงจำ บทสนทนาบนคลาวด์ และฉากจะหายถาวร การกระทำนี้ย้อนกลับไม่ได้")
+        ConfirmDialog(
+            title = "รีเซ็ต Vivian?",
+            body = "ความทรงจำ บทสนทนาบนคลาวด์ และฉากจะหายถาวร การกระทำนี้ย้อนกลับไม่ได้",
+            confirm = "รีเซ็ต",
+            onConfirm = {
+                confirmReset = false
+                onReset()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReset = false
-                    onReset()
-                }) {
-                    Text("รีเซ็ต", color = readableAccent(Blush))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReset = false }) {
-                    Text("ยกเลิก", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
+            onDismiss = { confirmReset = false },
         )
     }
 
     if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            shape = RoundedCornerShape(26.dp),
-            title = { Text("ออกจากระบบ?") },
-            text = { Text("ประวัติแชทในเครื่องจะถูกลบ แต่ความทรงจำบนคลาวด์ยังอยู่") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmSignOut = false
-                    onSignOut()
-                }) {
-                    Text("ออกจากระบบ", color = readableAccent(Blush))
-                }
+        ConfirmDialog(
+            title = "ออกจากระบบ?",
+            body = "ประวัติแชทในเครื่องจะถูกลบ แต่ความทรงจำบนคลาวด์ยังอยู่",
+            confirm = "ออกจากระบบ",
+            onConfirm = {
+                confirmSignOut = false
+                onSignOut()
             },
-            dismissButton = {
-                TextButton(onClick = { confirmSignOut = false }) {
-                    Text("ยกเลิก", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
+            onDismiss = { confirmSignOut = false },
         )
     }
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
+    Column {
         SectionLabel(title)
-        GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
-            Column(Modifier.padding(16.dp)) { content() }
-        }
-    }
-}
-
-@Composable
-private fun LanguageChip(option: LanguageOption, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (selected) Lavender.copy(alpha = 0.92f) else glassFill(0.07f),
-        border = BorderStroke(
-            1.dp,
-            if (selected) Color.Transparent else glassBorder(),
-        ),
-    ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x80FFFFFF))
+                .border(1.dp, BorderInkSoft, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 13.dp),
         ) {
-            Text(
-                text = option.native,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) Plum else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = option.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) Plum.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            content()
         }
     }
 }
 
 @Composable
-private fun ThemeOption(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+private fun ConfirmDialog(
+    title: String,
+    body: String,
+    confirm: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) Lavender.copy(alpha = 0.14f) else glassFill(0.05f),
-        border = BorderStroke(
-            1.dp,
-            if (selected) Lavender.copy(alpha = 0.65f) else glassBorder(),
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.height(6.dp))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color(0xFFF9F7FA),
+        title = {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                text = title,
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    color = Ink,
+                ),
             )
-        }
-    }
+        },
+        text = {
+            Text(
+                text = body,
+                style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, lineHeight = 20.sp, color = InkSoft),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(confirm, color = DangerInk)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ยกเลิก", color = InkSoft)
+            }
+        },
+    )
 }

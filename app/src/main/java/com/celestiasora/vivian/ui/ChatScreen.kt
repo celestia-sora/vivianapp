@@ -6,55 +6,54 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,36 +62,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.celestiasora.vivian.data.ChatMessage
-import com.celestiasora.vivian.ui.theme.Blush
-import com.celestiasora.vivian.ui.theme.Lavender
-import com.celestiasora.vivian.ui.theme.LavenderSoft
-import com.celestiasora.vivian.ui.theme.Mint
-import com.celestiasora.vivian.ui.theme.Orchid
-import com.celestiasora.vivian.ui.theme.Plum
-import com.celestiasora.vivian.ui.theme.PlumDeep
-import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.celestiasora.vivian.ui.theme.Ink
+import com.celestiasora.vivian.ui.theme.InkSoft
+import com.celestiasora.vivian.ui.theme.SystemSans
 
 @Composable
 fun ChatScreen(
     state: AppState,
-    background: ImageBitmap?,
+    background: androidx.compose.ui.graphics.ImageBitmap?,
     onMenu: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenConversations: () -> Unit,
     onNewConversation: () -> Unit,
     onInputChange: (String) -> Unit,
@@ -107,8 +106,13 @@ fun ChatScreen(
     onDismissError: () -> Unit,
 ) {
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val h = rememberH()
+
     var micMessage by remember { mutableStateOf<String?>(null) }
-    val listState = rememberLazyListState()
+    var textOpen by remember { mutableStateOf(false) }
+    var showMiniMenu by remember { mutableStateOf(false) }
+    val inputFocus = remember { FocusRequester() }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAttachPhoto(uri)
@@ -116,577 +120,655 @@ fun ChatScreen(
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             micMessage = null
+            h(H.Medium)
             onStartRecording()
         } else {
             micMessage = "ต้องอนุญาตไมโครโฟนก่อนจึงจะพูดกับ Vivian ได้"
+            h(H.Error)
         }
     }
 
     val requestMic = {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        if (granted) onStartRecording() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        if (granted) {
+            h(H.Medium)
+            onStartRecording()
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
+    val lastVivian = remember(state.messages) {
+        state.messages.lastOrNull { it.role == "assistant" }?.text
+    }
+    val thinking = state.sending || state.transcribing
+
+    // State mapping for the single Orb
+    val orbState = when {
+        state.recording -> OrbState.Listening
+        thinking -> OrbState.Thinking
+        state.speaking -> OrbState.Speaking
+        else -> OrbState.Idle
+    }
+
+    // State change haptic: if state != OrbState.Speaking -> h(H.Soft)
+    LaunchedEffect(orbState) {
+        if (orbState != OrbState.Speaking) {
+            h(H.Soft)
+        }
+    }
+
+    // Vivian starts answering / speaking -> h(H.Light) once
+    LaunchedEffect(state.speaking) {
+        if (state.speaking) {
+            h(H.Light)
+        }
+    }
+
+    // Error banner haptic
+    LaunchedEffect(state.errorBanner) {
+        if (state.errorBanner != null) {
+            h(H.Error)
+        }
+    }
+
+    LaunchedEffect(textOpen) {
+        if (textOpen) {
+            runCatching { inputFocus.requestFocus() }
+            keyboard?.show()
+        }
+    }
+
+    val smoothLevel by animateFloatAsState(
+        targetValue = state.audioLevel,
+        animationSpec = tween(60),
+        label = "smoothLevel"
+    )
+
+    val overlayOpen = showMiniMenu || textOpen
+    val animatedDim by animateFloatAsState(
+        targetValue = if (overlayOpen) 0.38f else 0f,
+        animationSpec = tween(250),
+        label = "animatedDim"
+    )
+    val stageBlur by animateDpAsState(
+        targetValue = if (overlayOpen) 18.dp else 0.dp,
+        animationSpec = tween(250),
+        label = "stageBlur"
+    )
+
     Box(Modifier.fillMaxSize()) {
-        StageBackground(scene = background)
-        Column(Modifier.fillMaxSize()) {
-            VivianTopBar(
-                title = state.conversationTitle.ifBlank { "Vivian" },
-                subtitle = state.companion?.let { "${moodLabel(it.mood)} · สนิท ${it.familiarity}%" }
-                    ?: "พร้อมฟังคุณเสมอ",
-                leading = {
-                    IconButton(onClick = onMenu) {
-                        Icon(
-                            imageVector = Icons.Rounded.Menu,
-                            contentDescription = "เมนู",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                },
-                trailing = {
-                    IconButton(onClick = onOpenConversations) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = "บทสนทนา",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    TextButton(onClick = onNewConversation) {
-                        Text("ใหม่", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    }
-                },
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (stageBlur > 0.dp) Modifier.blur(stageBlur) else Modifier)
+        ) {
+            StageBackground(scene = background)
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (state.messages.size <= 2) {
-                    item(key = "hero") { ChatHero(state) }
-                }
-                items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message)
-                }
-                if (state.loadingMessages) {
-                    item(key = "loading") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 18.dp),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-                item(key = "tail") { Spacer(Modifier.height(4.dp)) }
+            // The real Live2D model, once a model is synced and active, replaces
+            // the orb placeholder entirely — same layering as the web.
+            val stageUrl = remember(state.activeModelId, state.syncedModelPacks) {
+                val modelId = state.activeModelId
+                if (modelId.isNullOrBlank()) return@remember null
+                val packId = modelId.substringBefore(':')
+                val manifestPath = modelId.substringAfter(':', missingDelimiterValue = "")
+                if (manifestPath.isBlank()) return@remember null
+                if (!state.syncedModelPacks.containsKey(packId)) return@remember null
+                StageHost.stageUrl(packId, manifestPath)
             }
-
-            state.errorBanner?.let { error ->
-                ErrorBanner(
-                    message = error,
-                    canRetry = state.lastFailedText != null,
-                    onRetry = onRetry,
-                    onDismiss = onDismissError,
+            if (stageUrl != null) {
+                Live2dStage(
+                    manifestUrl = stageUrl,
+                    expressions = state.activeExpressions,
+                    resetKey = state.stageResetKey,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                StagePresence(
+                    modifier = Modifier.padding(bottom = 120.dp),
+                    speaking = state.speaking,
+                    thinking = thinking,
+                    recording = state.recording,
                 )
             }
+        }
+
+        // Gradient ดำล่าง (35% height) ให้ตัวหนังสือขาวและ Orb โดดเด่น
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.35f)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f))
+                    )
+                )
+        )
+
+        // brand-menu: opens the floating workspace.
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 23.dp, top = 22.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onMenu)
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BrandMark(size = 30.dp, color = Ink)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Vivian",
+                style = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 28.sp,
+                    letterSpacing = (-1.96).sp,
+                    color = Ink,
+                ),
+            )
+        }
+
+        // error-notice
+        state.errorBanner?.let { error ->
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 66.dp, start = 18.dp, end = 18.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xEBFFEBF2))
+                    .border(1.dp, Color(0x8CD184A0), RoundedCornerShape(999.dp))
+                    .clickable {
+                        if (state.lastFailedText != null) onRetry() else onDismissError()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = error,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = Color(0xFF5C2A3F)),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (state.lastFailedText != null) "ลองใหม่ ×" else "×",
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF5C2A3F)
+                    ),
+                )
+            }
+        }
+
+        // Overlay Dim: มัวเมื่อเปิด Mini Menu หรือ Chat Composer (วางก่อน Bottom Column เพื่อไม่ให้บังปุ่ม)
+        if (animatedDim > 0f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = animatedDim))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            showMiniMenu = false
+                            textOpen = false
+                        }
+                    )
+            )
+        }
+
+        // Bottom section: Subtitle + Controls
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 4.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Subtitle text calculation
+            val subtitleText = when {
+                state.recording -> "กำลังฟัง… ${formatSeconds(state.recordSeconds)}"
+                thinking -> if (state.transcribing) "Vivian กำลังฟังเสียง…" else "Vivian กำลังคิด…"
+                else -> ""
+            }
+
+            // ซับไตเติ้ล + popup (ไม่มีการ์ด)
+            if (subtitleText.isNotBlank()) {
+                Subtitle(
+                    text = subtitleText,
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .padding(horizontal = 16.dp)
+                )
+            }
+
             micMessage?.let { message ->
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xCCFFFFFF))
+                        .border(1.dp, Color(0x33241329), RoundedCornerShape(999.dp))
+                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = message,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Blush,
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = Ink),
                     )
-                    TextButton(onClick = { micMessage = null }) {
-                        Text("ปิด", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
-            if (state.attachment != null) {
-                AttachmentPreview(state, onClearAttachment)
-            }
-
-            if (state.recording) {
-                RecordingBar(
-                    seconds = state.recordSeconds,
-                    onCancel = onCancelRecording,
-                    onStop = onStopRecording,
-                )
-            } else {
-                Composer(
-                    state = state,
-                    onInputChange = onInputChange,
-                    onSend = onSend,
-                    onPickImage = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    onMic = requestMic,
-                    onStopSpeaking = onStopSpeaking,
-                )
-            }
-        }
-    }
-
-    LaunchedEffect(state.messages.size, state.sending) {
-        val count = listState.layoutInfo.totalItemsCount
-        if (count > 0) runCatching { listState.animateScrollToItem(count - 1) }
-    }
-}
-
-@Composable
-private fun ChatHero(state: AppState) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        VivianOrb(
-            size = 116.dp,
-            speaking = state.speaking,
-            thinking = state.sending || state.transcribing,
-        )
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(active = !state.sending)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = when {
-                    state.transcribing -> "กำลังฟังเสียงของคุณ…"
-                    state.sending -> "Vivian กำลังคิด…"
-                    state.speaking -> "Vivian กำลังพูด…"
-                    else -> "Vivian ออนไลน์"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "พิมพ์ เล่า หรือส่งรูปให้ Vivian ก็ได้นะ",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        )
-    }
-}
-
-@Composable
-private fun MessageBubble(message: ChatMessage) {
-    val mine = message.role != "assistant"
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-    ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = if (mine) 20.dp else 6.dp,
-                bottomEnd = if (mine) 6.dp else 20.dp,
-            ),
-            color = if (mine) Lavender.copy(alpha = 0.92f) else glassFill(0.09f),
-            border = if (mine) null else BorderStroke(1.dp, glassBorder()),
-            modifier = Modifier.widthIn(max = 316.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                if (message.pending) {
-                    TypingDots()
-                } else {
-                    SelectionContainer {
-                        Text(
-                            text = message.text,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (mine) Plum else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                if (message.hasImage) {
-                    Row(
-                        modifier = Modifier.padding(top = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable { micMessage = null },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = if (mine) Plum.copy(alpha = 0.6f) else Lavender.copy(alpha = 0.7f),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "แนบรูปภาพ",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (mine) Plum.copy(alpha = 0.6f) else Lavender.copy(alpha = 0.7f),
-                        )
+                        Icon(Icons.Rounded.Close, null, tint = InkSoft, modifier = Modifier.size(13.dp))
                     }
                 }
-                val clock = formatClock(message.timestamp)
-                if (clock != null) {
-                    Text(
-                        text = if (message.failed) "ส่งไม่สำเร็จ · $clock" else clock,
+            }
+
+            // attachment-preview
+            if (state.attachment != null) {
+                val attachment = state.attachment
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xD9FFFFFF))
+                        .border(1.dp, Color(0x66B98AD6), RoundedCornerShape(20.dp))
+                        .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.Image(
+                        bitmap = attachment.preview,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .align(Alignment.End)
-                            .padding(top = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontSize = 10.sp,
-                        color = if (message.failed) {
-                            Blush
-                        } else if (mine) {
-                            Plum.copy(alpha = 0.45f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        },
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0x26241329), RoundedCornerShape(10.dp)),
                     )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "แนบรูปภาพแล้ว",
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE0D6FF))
+                            .clickable(onClick = onClearAttachment),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("×", style = TextStyle(fontSize = 13.sp, color = Ink))
+                    }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun TypingDots() {
-    val transition = rememberInfiniteTransition(label = "typing")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(1_200, easing = LinearEasing), RepeatMode.Restart),
-        label = "typing-phase",
-    )
-    Row(
-        modifier = Modifier.padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(3) { index ->
-            val active = (phase.toInt() % 3) == index
-            Box(
-                Modifier
-                    .size(if (active) 8.dp else 6.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (active) 0.95f else 0.4f))            )
-        }
-    }
-}
-
-@Composable
-private fun AttachmentPreview(state: AppState, onClear: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box {
-            androidx.compose.foundation.Image(
-                bitmap = state.attachment!!.preview,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(14.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(2.dp)
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.65f)),
-                contentAlignment = Alignment.Center,
+            // Mini Menu เด้งเมื่อ Double Press — Apple Style Frosted Glass Squircle
+            AnimatedVisibility(
+                visible = showMiniMenu,
+                enter = scaleIn(
+                    spring(0.72f, 520f),
+                    initialScale = 0.82f,
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                ) + fadeIn(tween(180)),
+                exit = scaleOut(targetScale = 0.88f) + fadeOut(tween(120))
             ) {
-                IconButton(onClick = onClear, modifier = Modifier.size(20.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "เอารูปออก",
-                        modifier = Modifier.size(13.dp),
-                        tint = Color.White,
+                val menuShape = RoundedCornerShape(22.dp)
+                Row(
+                    modifier = Modifier
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = menuShape,
+                            spotColor = Color(0x35000000),
+                            ambientColor = Color(0x18000000)
+                        )
+                        .clip(menuShape)
+                        .background(
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color(0xF5FFFFFF),
+                                    Color(0xDDF6F2FA)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.2.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.95f),
+                                    Color.White.copy(alpha = 0.35f)
+                                )
+                            ),
+                            shape = menuShape
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {} // ป้องกันการกดโดนช่องว่างในบาร์แล้วเมนูปิด
+                        )
+                        .padding(horizontal = 9.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 1. Text chat button (แป้นพิมพ์)
+                    AppleGlassButton(
+                        icon = Icons.Rounded.Keyboard,
+                        label = "พิมพ์",
+                        active = textOpen,
+                        activeBrush = Brush.verticalGradient(
+                            listOf(Color(0xFFAF52DE), Color(0xFF7849F7))
+                        ),
+                        onClick = {
+                            h(H.Light)
+                            textOpen = true
+                            showMiniMenu = false
+                        }
+                    )
+                    // 2. Mic toggle (ไมโครโฟน)
+                    val micPulse by rememberInfiniteTransition(label = "micPulse").animateFloat(
+                        initialValue = 1f,
+                        targetValue = 1.06f,
+                        animationSpec = infiniteRepeatable(tween(550, easing = androidx.compose.animation.core.EaseInOut), RepeatMode.Reverse),
+                        label = "pulse"
+                    )
+                    AppleGlassButton(
+                        icon = if (state.recording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                        label = if (state.recording) "หยุด" else "ไมค์",
+                        active = state.recording,
+                        activeBrush = Brush.verticalGradient(
+                            listOf(Color(0xFFFF375F), Color(0xFFFF2D55))
+                        ),
+                        scaleMultiplier = if (state.recording) micPulse else 1f,
+                        onClick = {
+                            if (state.recording) {
+                                h(H.Success)
+                                onStopRecording()
+                            } else {
+                                h(H.Medium)
+                                requestMic()
+                            }
+                        }
+                    )
+                    // 3. Camera / Photo picker (กล้อง/รูปภาพ)
+                    AppleGlassButton(
+                        icon = Icons.Rounded.PhotoCamera,
+                        label = "กล้อง",
+                        active = state.attachment != null,
+                        activeBrush = Brush.verticalGradient(
+                            listOf(Color(0xFF32ADE6), Color(0xFF007AFF))
+                        ),
+                        onClick = {
+                            h(H.Light)
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            showMiniMenu = false
+                        }
+                    )
+                    // 4. Settings button -> open main menu
+                    AppleGlassButton(
+                        icon = Icons.Rounded.Tune,
+                        label = "เมนูหลัก",
+                        onClick = {
+                            h(H.Light)
+                            onMenu()
+                            showMiniMenu = false
+                        }
                     )
                 }
             }
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "รูปจะถูกส่งพร้อมข้อความถัดไป",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
 
-@Composable
-private fun RecordingBar(seconds: Int, onCancel: () -> Unit, onStop: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "recording")
-    val pulse by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing), RepeatMode.Reverse),
-        label = "record-pulse",
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .background(glassFill(0.08f), RoundedCornerShape(26.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(11.dp)
-                .clip(CircleShape)
-                .background(Blush.copy(alpha = pulse))
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "กำลังบันทึก ${formatSeconds(seconds)}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = onCancel) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "ยกเลิก",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Surface(
-            onClick = onStop,
-            shape = CircleShape,
-            color = Lavender,
-            modifier = Modifier.size(46.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Stop,
-                    contentDescription = "หยุดบันทึก",
-                    tint = Plum,
+            // Orb: 1 Press = Do Nothing, Double Press = Open Mini Menu, Press and Hold = Dictation
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Orb(
+                    state = orbState,
+                    level = smoothLevel,
+                    size = 82.dp,
+                    onDoublePress = {
+                        h(H.Light)
+                        showMiniMenu = !showMiniMenu
+                    },
+                    onStartDictation = {
+                        h(H.Medium)
+                        requestMic()
+                    },
+                    onStopDictation = {
+                        h(H.Success)
+                        onStopRecording()
+                    },
+                    onCancelDictation = {
+                        h(H.Soft)
+                        onCancelRecording()
+                    }
                 )
             }
         }
+
+        AnimatedVisibility(
+            visible = textOpen,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 108.dp, start = 20.dp, end = 20.dp),
+            enter = scaleIn(
+                spring(0.7f, 500f),
+                initialScale = 0.85f,
+                transformOrigin = TransformOrigin(0.5f, 1f)
+            ) + fadeIn(),
+            exit = scaleOut(targetScale = 0.9f) + fadeOut()
+        ) {
+            ComposerPill(
+                state = state,
+                focusRequester = inputFocus,
+                onInputChange = onInputChange,
+                onSend = {
+                    h(H.Medium)
+                    onSend()
+                    textOpen = false
+                },
+                onPickImage = {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            )
+        }
     }
 }
 
 @Composable
-private fun Composer(
+private fun AppleGlassButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean = false,
+    activeBrush: Brush? = null,
+    activeIconColor: Color = Color.White,
+    scaleMultiplier: Float = 1f,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+        label = "pressScale"
+    )
+
+    // เหลี่ยมมนแบบ Apple Squircle
+    val shape = RoundedCornerShape(15.dp)
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .graphicsLayer {
+                val totalScale = pressScale * scaleMultiplier
+                scaleX = totalScale
+                scaleY = totalScale
+            }
+            .shadow(
+                elevation = if (active) 8.dp else 2.dp,
+                shape = shape,
+                spotColor = if (active) Color(0x38000000) else Color(0x14000000),
+                ambientColor = Color(0x0F000000)
+            )
+            .clip(shape)
+            .background(
+                brush = if (active && activeBrush != null) {
+                    activeBrush
+                } else if (active) {
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF8B5CF6), Color(0xFF6D28D9))
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.72f),
+                            Color(0xFFF2EEF7).copy(alpha = 0.42f)
+                        )
+                    )
+                }
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (active) 0.85f else 0.92f),
+                        Color.White.copy(alpha = if (active) 0.30f else 0.25f)
+                    )
+                ),
+                shape = shape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Specular top sheen: แสงสะท้อนกระจกด้านบนแบบ Frosted Glass
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.48f)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (active) 0.30f else 0.42f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) activeIconColor else Ink,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+
+@Composable
+private fun ComposerPill(
     state: AppState,
+    focusRequester: FocusRequester,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onPickImage: () -> Unit,
-    onMic: () -> Unit,
-    onStopSpeaking: () -> Unit,
 ) {
     val canSend = !state.sending && !state.transcribing && (state.input.isNotBlank() || state.attachment != null)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-    ) {
-        if (state.speaking) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Vivian กำลังพูด…",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onStopSpeaking) {
-                    Icon(
-                        imageVector = Icons.Rounded.VolumeOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("หยุด", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = glassFill(0.09f),
-            border = BorderStroke(1.dp, glassBorder()),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                IconButton(onClick = onPickImage) {
-                    Icon(
-                        imageVector = Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = "แนบรูป",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextField(
-                    value = state.input,
-                    onValueChange = onInputChange,
-                    placeholder = {
-                        Text(
-                            text = if (state.transcribing) "กำลังถอดเสียง…" else "เล่าให้ Vivian ฟัง…",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    maxLines = 5,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                        cursorColor = MaterialTheme.colorScheme.primary,
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onMic, enabled = !state.transcribing) {
-                    if (state.transcribing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "พูดกับ Vivian",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .padding(bottom = 6.dp)
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (canSend) {
-                                Brush.linearGradient(listOf(LavenderSoft, Lavender, Orchid))
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                                    )
-                                )
-                            }
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (state.sending) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = Plum,
-                        )
-                    } else {
-                        IconButton(onClick = onSend, enabled = canSend) {
-                            Icon(
-                                imageVector = Icons.Rounded.Send,
-                                contentDescription = "ส่ง",
-                                modifier = Modifier.size(20.dp),
-                                tint = if (canSend) Plum else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(2.dp))
-    }
-}
 
-@Composable
-private fun ErrorBanner(
-    message: String,
-    canRetry: Boolean,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF4A1526).copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, Blush.copy(alpha = 0.4f)),
+    Row(
         modifier = Modifier
+            .widthIn(max = 560.dp)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = message,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFFFD9E1),
+            .height(54.dp)
+            .shadow(
+                elevation = 16.dp,
+                shape = RoundedCornerShape(27.dp),
+                spotColor = Color(0x35000000),
+                ambientColor = Color(0x18000000)
             )
-            if (canRetry) {
-                TextButton(onClick = onRetry) {
-                    Text("ลองใหม่", color = Lavender)
-                }
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "ปิด",
-                    tint = Color(0xFFFFD9E1),
-                    modifier = Modifier.size(18.dp),
+            .clip(RoundedCornerShape(27.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xF5FFFFFF),
+                        Color(0xDDF5F0FA)
+                    )
                 )
-            }
+            )
+            .border(
+                1.2.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.95f),
+                        Color.White.copy(alpha = 0.35f)
+                    )
+                ),
+                RoundedCornerShape(27.dp)
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleControl(size = 40.dp, onClick = onPickImage) {
+            Icon(
+                imageVector = Icons.Rounded.PhotoCamera,
+                contentDescription = "แนบรูปภาพ",
+                tint = Ink,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        WebTextField(
+            value = state.input,
+            onValueChange = onInputChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+            placeholder = "พิมพ์ข้อความถึง Vivian...",
+            singleLine = true,
+            minHeight = 40.dp,
+            chrome = false,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+        )
+        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (canSend) Color(0xFF22E5F0).copy(alpha = 0.25f) else Color(0x40FFFFFF))
+                .border(1.dp, Color(0x26241329), CircleShape)
+                .clickable(enabled = canSend, onClick = onSend),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Send,
+                contentDescription = "ส่งข้อความ",
+                tint = Ink.copy(alpha = if (canSend) 1f else 0.4f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
-}
-
-private fun formatClock(timestamp: String): String? {
-    if (timestamp.isBlank()) return null
-    val pattern = DateTimeFormatter.ofPattern("HH:mm")
-    return runCatching {
-        OffsetDateTime.parse(timestamp).atZoneSameInstant(ZoneId.systemDefault()).format(pattern)
-    }.recoverCatching {
-        Instant.parse(timestamp).atZone(ZoneId.systemDefault()).format(pattern)
-    }.getOrNull()
 }
 
 private fun formatSeconds(seconds: Int): String {

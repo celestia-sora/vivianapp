@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.sqrt
 
 /**
  * Records 16 kHz mono PCM into a WAV file that /api/stt accepts directly.
@@ -24,6 +25,8 @@ class AudioRecorder(private val context: Context) {
 
     @Volatile
     private var active = false
+
+    var onAmplitude: ((Float) -> Unit)? = null
 
     val isRecording: Boolean get() = active
 
@@ -65,6 +68,21 @@ class AudioRecorder(private val context: Context) {
                         if (read > 0) {
                             output.write(buffer, 0, read)
                             writtenBytes += read
+
+                            // Compute real-time RMS amplitude normalized to 0.0f..1.0f
+                            var sum = 0.0
+                            val sampleCount = read / 2
+                            var i = 0
+                            while (i < read - 1) {
+                                val sample = ((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 0xFF)).toShort()
+                                sum += sample * sample
+                                i += 2
+                            }
+                            if (sampleCount > 0) {
+                                val rms = sqrt(sum / sampleCount)
+                                val level = (rms / 3500.0).coerceIn(0.0, 1.0).toFloat()
+                                onAmplitude?.invoke(level)
+                            }
                         } else if (read < 0) {
                             break
                         }
@@ -78,6 +96,8 @@ class AudioRecorder(private val context: Context) {
             } catch (_: Exception) {
                 // Stop/cancel may race with the read loop; the caller decides
                 // whether the remaining file is usable.
+            } finally {
+                onAmplitude?.invoke(0f)
             }
         }.apply {
             name = "vivian-audio-writer"
@@ -90,6 +110,7 @@ class AudioRecorder(private val context: Context) {
     suspend fun stop(): File? = withContext(Dispatchers.IO) {
         if (!active) return@withContext null
         active = false
+        onAmplitude?.invoke(0f)
         runCatching { record?.stop() }
         runCatching { writer?.join(2_000) }
         runCatching { record?.release() }
@@ -102,6 +123,7 @@ class AudioRecorder(private val context: Context) {
 
     fun cancel() {
         active = false
+        onAmplitude?.invoke(0f)
         runCatching { record?.stop() }
         runCatching { record?.release() }
         record = null
