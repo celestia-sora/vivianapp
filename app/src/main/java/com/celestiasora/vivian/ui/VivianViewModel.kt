@@ -37,7 +37,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.LocalTime
 import java.util.UUID
 import java.io.File
 
@@ -160,7 +159,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     email = settings.email,
                     conversationId = cache.conversationId,
                     conversationTitle = cache.title,
-                    messages = cache.messages.ifEmpty { seedGreeting(it.language) },
+                    messages = cache.messages,
                     booting = false,
                 )
             }
@@ -246,7 +245,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             conversationId = cache.conversationId,
                             conversationTitle = cache.title,
-                            messages = cache.messages.ifEmpty { seedGreeting(it.language) },
+                            messages = cache.messages,
                         )
                     }
                 } else {
@@ -299,7 +298,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     conversationId = cache.conversationId,
                     conversationTitle = cache.title,
-                    messages = cache.messages.ifEmpty { seedGreeting(it.language) },
+                    messages = cache.messages,
                 )
             }
         } else {
@@ -402,6 +401,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         val text = current.input.trim()
         val attachment = current.attachment
         if (text.isEmpty() && attachment == null) return
+        android.util.Log.d("VivianChat", "send() called: text='$text', history=${current.messages.size} msgs, conversationId=${current.conversationId}")
 
         val conversationId = current.conversationId.ifBlank { UUID.randomUUID().toString() }
         val create = conversationId !in current.cloudIds
@@ -444,6 +444,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val history = nextMessages.filterNot { it.pending || it.failed }
+                android.util.Log.d("VivianChat", "Sending ${history.size} msgs to API. Last user: '${history.lastOrNull { it.role == "user" }?.text?.take(80)}'")
                 val result = withContext(Dispatchers.IO) {
                     api.chat(
                         messages = history,
@@ -479,6 +480,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     applySceneFromServer(result.sceneId)
                 }
                 persist()
+                android.util.Log.d("VivianChat", "API reply: '${result.text.take(120)}'")
                 speak(result.text)
             } catch (error: Exception) {
                 if (signOutIfAuth(error)) return@launch
@@ -613,7 +615,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     api.textToSpeech(speech, current.language, settings.voiceId.takeIf { it.isNotBlank() })
                 }
                 android.util.Log.d("VivianTTS", "TTS received ${bytes.size} bytes, playing...")
-                tts.play(bytes, cacheKey = "$current.language:${settings.voiceId}:$speech")
+                tts.play(bytes, cacheKey = "${current.language}:${settings.voiceId}:$speech")
             } catch (error: Exception) {
                 android.util.Log.e("VivianTTS", "TTS request or playback failed", error)
             }
@@ -635,7 +637,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 conversationId = UUID.randomUUID().toString(),
                 conversationTitle = "",
-                messages = seedGreeting(it.language),
+                messages = emptyList(),
                 input = "",
                 attachment = null,
                 sending = false,
@@ -663,7 +665,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 val messages = withContext(Dispatchers.IO) { api.readConversation(id) }
                 _state.update {
                     it.copy(
-                        messages = messages.ifEmpty { seedGreeting(it.language) },
+                        messages = messages.ifEmpty { emptyList() },
                         loadingMessages = false,
                         cloudIds = it.cloudIds + id,
                     )
@@ -1343,40 +1345,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         return (listOf(entry) + conversations.filterNot { it.id == id }).take(80)
     }
 
-    private fun seedGreeting(language: String): List<ChatMessage> = listOf(
-        ChatMessage(
-            id = UUID.randomUUID().toString(),
-            role = "assistant",
-            text = greeting(language),
-            timestamp = Instant.now().toString(),
-        )
-    )
-
-    private fun greeting(language: String): String {
-        if (language == "en") {
-            return when (LocalTime.now().hour) {
-                in 5..11 -> "Oh… you're up early. I wasn't waiting or anything. …Morning."
-                in 12..17 -> "You're here. I was just… passing the time. Not waiting. Obviously."
-                in 18..22 -> "Long day? …You can stay here for a bit. I don't mind."
-                else -> "It's late, you know. I wasn't worried—just… still awake."
-            }
-        }
-        if (language == "ja") {
-            return "…来たんだ。べ、別に待ってたわけじゃないけど。そこ、座れば？"
-        }
-        if (language == "ko") {
-            return "…왔네요. 딱히 기다린 건 아니지만… 거기 앉아도 돼요."
-        }
-        if (language == "zh") {
-            return "…你来了。才、才没有在等你呢。…坐那边吧。"
-        }
-        return when (LocalTime.now().hour) {
-            in 5..11 -> "…ตื่นเช้าจังนะคะ ฉันไม่ได้รออยู่ซะหน่อย แค่… บังเอิญตื่นพอดี"
-            in 12..17 -> "มาแล้วเหรอคะ… ฉันก็แค่ว่างพอดีน่ะ ไม่ได้คิดถึงอะไรทั้งนั้น"
-            in 18..22 -> "วันนี้เหนื่อยมามากเลยใช่ไหม… มาพักตรงนี้ก่อนก็ได้ ฉันจะอยู่เป็นเพื่อนเอง"
-            else -> "ดึกแล้วนะคะ… ยังไม่นอนอีกเหรอ ฉันไม่ได้เป็นห่วงหรอกนะ แค่… ยังไม่ง่วงเท่านั้น"
-        }
-    }
 
     private fun readable(error: Throwable): String = when (error) {
         is ApiException -> error.message
@@ -1411,3 +1379,4 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         const val MAX_INSTRUCTIONS = 2_000
     }
 }
+
