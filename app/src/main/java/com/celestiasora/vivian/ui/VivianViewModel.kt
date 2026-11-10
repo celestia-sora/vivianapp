@@ -69,6 +69,14 @@ data class AppState(
     val companion: CompanionSnapshot? = null,
     val memoriesLoaded: Boolean = false,
     val loadingMemories: Boolean = false,
+    val memorySummary: String? = null,
+    val loadingMemorySummary: Boolean = false,
+    val generatingSummary: Boolean = false,
+    val savingSummary: Boolean = false,
+    val previewConversationId: String? = null,
+    val previewConversationTitle: String = "",
+    val previewMessages: List<ChatMessage> = emptyList(),
+    val loadingPreview: Boolean = false,
     val scenes: List<SceneItem> = emptyList(),
     val activeSceneId: String? = null,
     val loadingScenes: Boolean = false,
@@ -742,6 +750,57 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun previewConversation(id: String) {
+        if (id.isBlank()) return
+        val summary = _state.value.conversations.find { it.id == id }
+        _state.update {
+            it.copy(
+                previewConversationId = id,
+                previewConversationTitle = summary?.title ?: "บทสนทนา",
+                previewMessages = emptyList(),
+                loadingPreview = true,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val messages = withContext(Dispatchers.IO) { api.readConversation(id) }
+                _state.update {
+                    if (it.previewConversationId == id) {
+                        it.copy(previewMessages = messages, loadingPreview = false)
+                    } else it
+                }
+            } catch (error: Exception) {
+                if (signOutIfAuth(error)) return@launch
+                _state.update {
+                    it.copy(loadingPreview = false, toast = readable(error))
+                }
+            }
+        }
+    }
+
+    fun dismissPreview() {
+        _state.update {
+            it.copy(
+                previewConversationId = null,
+                previewConversationTitle = "",
+                previewMessages = emptyList(),
+                loadingPreview = false,
+            )
+        }
+    }
+
+    fun openConversationFromPreview() {
+        val id = _state.value.previewConversationId ?: return
+        dismissPreview()
+        openConversation(id)
+    }
+
+    fun deleteConversationFromPreview() {
+        val id = _state.value.previewConversationId ?: return
+        dismissPreview()
+        deleteConversation(id)
+    }
+
     // ---------------------------------------------------------------- memory
 
     fun refreshMemories() {
@@ -753,10 +812,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(loadingMemories = true) }
         try {
             val (memories, companion) = withContext(Dispatchers.IO) { api.getMemory() }
+            val summary = runCatching { withContext(Dispatchers.IO) { api.getMemorySummary() } }.getOrNull()
             _state.update {
                 it.copy(
                     memories = memories,
                     companion = companion ?: it.companion,
+                    memorySummary = summary ?: it.memorySummary,
                     loadingMemories = false,
                     memoriesLoaded = true,
                 )
@@ -764,6 +825,64 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         } catch (error: Exception) {
             _state.update { it.copy(loadingMemories = false) }
             if (error is ApiException && error.status == 401) forceSignOut(error.message)
+        }
+    }
+
+    fun loadMemorySummary() {
+        if (_state.value.token == null) return
+        _state.update { it.copy(loadingMemorySummary = true) }
+        viewModelScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) { api.getMemorySummary() }
+                _state.update { it.copy(memorySummary = summary, loadingMemorySummary = false) }
+            } catch (error: Exception) {
+                _state.update { it.copy(loadingMemorySummary = false) }
+                signOutIfAuth(error)
+            }
+        }
+    }
+
+    fun generateMemorySummary() {
+        if (_state.value.token == null || _state.value.generatingSummary) return
+        _state.update { it.copy(generatingSummary = true) }
+        viewModelScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) { api.generateMemorySummary() }
+                _state.update {
+                    it.copy(
+                        memorySummary = summary,
+                        generatingSummary = false,
+                        toast = "สรุปความจำเรียบร้อยแล้ว",
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(generatingSummary = false) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+            }
+        }
+    }
+
+    fun saveMemorySummary(text: String) {
+        if (_state.value.token == null || _state.value.savingSummary) return
+        _state.update { it.copy(savingSummary = true) }
+        viewModelScope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) { api.saveMemorySummary(text) }
+                _state.update {
+                    it.copy(
+                        memorySummary = saved,
+                        savingSummary = false,
+                        toast = "บันทึกสรุปความจำแล้ว",
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(savingSummary = false) }
+                if (!signOutIfAuth(error)) {
+                    _state.update { it.copy(toast = readable(error)) }
+                }
+            }
         }
     }
 

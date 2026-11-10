@@ -247,6 +247,28 @@ class VivianApi(
         execute(authorized("$apiBase/api/memory").delete(body.toString().toRequestBody(JSON)))
     }
 
+    fun getMemorySummary(): String {
+        val response = execute(authorized("$apiBase/api/memory/consolidate"))
+        return JSONObject(response).optString("summary")
+    }
+
+    fun generateMemorySummary(): String {
+        val response = execute(
+            authorized("$apiBase/api/memory/consolidate")
+                .post(JSONObject().toString().toRequestBody(JSON))
+        )
+        return JSONObject(response).optString("summary")
+    }
+
+    fun saveMemorySummary(summary: String): String {
+        val body = JSONObject().put("summary", summary)
+        val response = execute(
+            authorized("$apiBase/api/memory/consolidate")
+                .patch(body.toString().toRequestBody(JSON))
+        )
+        return JSONObject(response).optString("summary")
+    }
+
     // ---------------------------------------------------------------- scenes
 
     fun getScenes(): Pair<List<SceneItem>, String?> {

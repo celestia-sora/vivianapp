@@ -81,9 +81,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.celestiasora.vivian.data.ChatMessage
 import com.celestiasora.vivian.data.ConversationSummary
 import com.celestiasora.vivian.data.Screen
 import com.celestiasora.vivian.ui.theme.Accent
+import com.celestiasora.vivian.ui.theme.BorderInkSoft
 import com.celestiasora.vivian.ui.theme.DangerInk
 import com.celestiasora.vivian.ui.theme.Ink
 import com.celestiasora.vivian.ui.theme.InkFaint
@@ -204,14 +206,29 @@ fun MainShell(
                 Screen.CONVERSATIONS -> PanelSurface {
                     ConversationsPanel(
                         state = state,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
-                        onNew = { vm.newConversation() },
-                        onOpen = { id ->
-                            vm.openConversation(id)
+                        onBack = {
+                            if (state.previewConversationId != null) {
+                                vm.dismissPreview()
+                            } else {
+                                vm.navigate(Screen.MENU)
+                            }
+                        },
+                        onClose = {
+                            vm.dismissPreview()
+                            vm.navigate(Screen.CHAT)
+                        },
+                        onNew = {
+                            vm.dismissPreview()
+                            vm.newConversation()
+                        },
+                        onPreview = vm::previewConversation,
+                        onContinue = {
+                            vm.openConversationFromPreview()
                             vm.navigate(Screen.CHAT)
                         },
                         onDelete = vm::deleteConversation,
+                        onDeletePreview = vm::deleteConversationFromPreview,
+                        onDismissPreview = vm::dismissPreview,
                     )
                 }
 
@@ -223,6 +240,8 @@ fun MainShell(
                         onRefresh = vm::refreshMemories,
                         onSave = vm::saveMemory,
                         onDelete = vm::deleteMemory,
+                        onGenerateSummary = vm::generateMemorySummary,
+                        onSaveSummary = vm::saveMemorySummary,
                     )
                 }
 
@@ -397,9 +416,154 @@ private fun ConversationsPanel(
     onBack: () -> Unit,
     onClose: () -> Unit,
     onNew: () -> Unit,
-    onOpen: (String) -> Unit,
+    onPreview: (String) -> Unit,
+    onContinue: () -> Unit,
     onDelete: (String) -> Unit,
+    onDeletePreview: () -> Unit,
+    onDismissPreview: () -> Unit,
 ) {
+    var confirmDeletePreview by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = state.previewConversationId != null) {
+        onDismissPreview()
+    }
+
+    if (state.previewConversationId != null) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            PanelHeader(
+                eyebrow = "Vivian / Conversations",
+                title = state.previewConversationTitle.ifBlank { "ประวัติบทสนทนา" },
+                onBack = onDismissPreview,
+                onClose = onClose,
+            )
+
+            if (state.loadingPreview) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            color = Accent,
+                        )
+                        Text(
+                            text = "กำลังโหลดข้อความ…",
+                            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
+                        )
+                    }
+                }
+            } else if (state.previewMessages.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "ไม่มีข้อความในบทสนทนานี้",
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(state.previewMessages, key = { it.id }) { message ->
+                        HistoryMessageBubble(message)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 17.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 46.dp)
+                        .weight(0.4f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x1AEA4335))
+                        .border(1.dp, Color(0x33EA4335), RoundedCornerShape(14.dp))
+                        .clickable { confirmDeletePreview = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "ลบ",
+                        style = TextStyle(
+                            fontFamily = SystemSans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = DangerInk,
+                        ),
+                    )
+                }
+                WebButton(
+                    label = "คุยต่อ",
+                    modifier = Modifier.weight(0.6f),
+                    primary = true,
+                    onClick = onContinue,
+                )
+            }
+        }
+
+        if (confirmDeletePreview) {
+            AlertDialog(
+                onDismissRequest = { confirmDeletePreview = false },
+                shape = RoundedCornerShape(24.dp),
+                containerColor = Color(0xFFF9F7FA),
+                title = {
+                    Text(
+                        text = "ลบบทสนทนานี้?",
+                        style = TextStyle(
+                            fontFamily = SystemSans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 18.sp,
+                            color = Ink,
+                        ),
+                    )
+                },
+                text = {
+                    Text(
+                        text = "ข้อความทั้งหมดในบทสนทนานี้จะถูกลบถาวร ไม่สามารถกู้คืนได้",
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmDeletePreview = false
+                            onDeletePreview()
+                        }
+                    ) {
+                        Text("ลบ", color = DangerInk)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDeletePreview = false }) {
+                        Text("ยกเลิก", color = InkSoft)
+                    }
+                },
+            )
+        }
+        return
+    }
+
     var query by remember { mutableStateOf("") }
     val filtered = remember(state.conversations, query) {
         if (query.isBlank()) {
@@ -466,7 +630,7 @@ private fun ConversationsPanel(
                     ConversationRow(
                         conversation = conversation,
                         active = conversation.id == state.conversationId,
-                        onClick = { onOpen(conversation.id) },
+                        onClick = { onPreview(conversation.id) },
                         onDelete = { onDelete(conversation.id) },
                     )
                 }
@@ -551,7 +715,7 @@ private fun ConversationRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "แตะเพื่อเปิดบทสนทนา",
+                text = "แตะเพื่อดูประวัติ",
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -607,4 +771,68 @@ private fun formatConversationTime(timestamp: Long): String {
     return runCatching {
         Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(formatter)
     }.getOrDefault("")
+}
+
+@Composable
+private fun HistoryMessageBubble(message: ChatMessage) {
+    val isUser = message.role == "user"
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(0.88f),
+            horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        ) {
+            Column(
+                modifier = Modifier
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isUser) 16.dp else 4.dp,
+                            bottomEnd = if (isUser) 4.dp else 16.dp,
+                        )
+                    )
+                    .background(
+                        if (isUser) {
+                            Brush.linearGradient(listOf(Color(0xFF8B6FA8), Color(0xFF7C6AA8)))
+                        } else {
+                            Brush.linearGradient(listOf(Color(0xF0FFFFFF), Color(0xEBF4EFF8)))
+                        }
+                    )
+                    .border(
+                        1.dp,
+                        if (isUser) Color(0x334B3666) else BorderInkSoft,
+                        RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isUser) 16.dp else 4.dp,
+                            bottomEnd = if (isUser) 4.dp else 16.dp,
+                        ),
+                    )
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = if (isUser) "You" else "Vivian",
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = if (isUser) Color(0xFFE8DEFF) else Color(0xFF7C6AA8),
+                    ),
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = message.text,
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = if (isUser) Color.White else Ink,
+                    ),
+                )
+            }
+        }
+    }
 }

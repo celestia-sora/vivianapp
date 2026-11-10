@@ -66,9 +66,12 @@ fun MemoryScreen(
     onRefresh: () -> Unit,
     onSave: (Int?, String, String, Int) -> Unit,
     onDelete: (Int) -> Unit,
+    onGenerateSummary: () -> Unit,
+    onSaveSummary: (String) -> Unit,
 ) {
     var editing by remember { mutableStateOf<MemoryItem?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var editingSummary by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         PanelHeader(
@@ -87,6 +90,14 @@ fun MemoryScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "companion") { BondPanel(state) }
+
+            item(key = "summary") {
+                SummaryPanel(
+                    state = state,
+                    onGenerate = onGenerateSummary,
+                    onEdit = { editingSummary = true },
+                )
+            }
 
             item(key = "label") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,6 +168,190 @@ fun MemoryScreen(
             },
         )
     }
+
+    if (editingSummary) {
+        EditSummaryDialog(
+            initialText = state.memorySummary.orEmpty(),
+            saving = state.savingSummary,
+            onDismiss = { editingSummary = false },
+            onSave = {
+                editingSummary = false
+                onSaveSummary(it)
+            },
+        )
+    }
+}
+
+@Composable
+private fun SummaryPanel(
+    state: AppState,
+    onGenerate: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x80FFFFFF))
+            .border(1.dp, BorderInkSoft, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Memory Summary",
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = InkMuted,
+                ),
+            )
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x1F7C6AA8))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "GPT-OSS-20B",
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 9.sp,
+                        color = Color(0xFF7C6AA8),
+                    ),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (!state.memorySummary.isNullOrBlank()) {
+                PanelRoundButton(Icons.Rounded.Edit, "แก้ไขสรุป", onEdit)
+                Spacer(Modifier.width(6.dp))
+            }
+            if (state.generatingSummary) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Accent,
+                )
+            } else {
+                PanelRoundButton(
+                    icon = Icons.Rounded.Refresh,
+                    description = if (state.memorySummary.isNullOrBlank()) "สร้างสรุป" else "สรุปใหม่",
+                    onClick = onGenerate,
+                )
+            }
+        }
+
+        if (state.generatingSummary) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "กำลังสรุปความจำด้วย GPT-OSS-20B...",
+                    style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
+                )
+            }
+        } else if (!state.memorySummary.isNullOrBlank()) {
+            Text(
+                text = state.memorySummary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x33F4EFF8))
+                    .clickable(onClick = onEdit)
+                    .padding(10.dp),
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = Ink,
+                ),
+            )
+        } else {
+            Text(
+                text = "ยังไม่มีสรุปภาพรวมความจำ แตะปุ่มรีเฟรชด้านบนเพื่อสร้างสรุป",
+                modifier = Modifier.padding(vertical = 4.dp),
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = InkSoft,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditSummaryDialog(
+    initialText: String,
+    saving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initialText) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color(0xFFF9F7FA),
+        title = {
+            Text(
+                text = "แก้ไขสรุปความจำ",
+                style = TextStyle(
+                    fontFamily = SystemSans,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    color = Ink,
+                ),
+            )
+        },
+        text = {
+            Column {
+                WebTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 2000) text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "สรุปภาพรวมสิ่งที่ Vivian จดจำเกี่ยวกับคุณ...",
+                    singleLine = false,
+                    minHeight = 140.dp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${text.length}/2000",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
+                    textAlign = TextAlign.End,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(text.trim()) },
+                enabled = !saving && text.isNotBlank(),
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Accent)
+                } else {
+                    Text("บันทึก", color = InkMuted)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) {
+                Text("ยกเลิก", color = InkSoft)
+            }
+        },
+    )
 }
 
 /** `.bond-panel`: mood word plus the three relationship meters. */
