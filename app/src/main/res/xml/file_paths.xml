@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Camera captures are written to this cache folder and shared with the
+     system camera app through a FileProvider content URI. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

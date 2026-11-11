@@ -82,9 +82,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.celestiasora.vivian.ui.theme.Ink
 import com.celestiasora.vivian.ui.theme.InkSoft
 import com.celestiasora.vivian.ui.theme.SystemSans
+import java.io.File
 
 @Composable
 fun ChatScreen(
@@ -108,6 +110,9 @@ fun ChatScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val h = rememberH()
+    // Captured once in composition so non-composable callbacks can still
+    // translate their strings (tr() itself requires composition).
+    val uiLang = LocalUiLang.current
 
     var micMessage by remember { mutableStateOf<String?>(null) }
     var textOpen by remember { mutableStateOf(false) }
@@ -117,13 +122,27 @@ fun ChatScreen(
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAttachPhoto(uri)
     }
+    // Live camera: launch the real camera app and attach the captured photo.
+    var pendingCapture by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val uri = pendingCapture
+        pendingCapture = null
+        if (saved && uri != null) onAttachPhoto(uri)
+    }
+    val launchCamera = {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        pendingCapture = uri
+        cameraLauncher.launch(uri)
+    }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             micMessage = null
             h(H.Medium)
             onStartRecording()
         } else {
-            micMessage = "ต้องอนุญาตไมโครโฟนก่อนจึงจะพูดกับ Vivian ได้"
+            micMessage = stringFor(uiLang, "chat.micPermission")
             h(H.Error)
         }
     }
@@ -297,7 +316,7 @@ fun ChatScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (state.lastFailedText != null) "ลองใหม่ ×" else "×",
+                    text = if (state.lastFailedText != null) tr("chat.retryClose") else "×",
                     style = TextStyle(
                         fontFamily = SystemSans,
                         fontSize = 12.sp,
@@ -345,9 +364,9 @@ fun ChatScreen(
             // Subtitle text calculation
             val subtitleText = when {
                 textOpen -> ""
-                state.recording -> "กำลังฟัง… ${formatSeconds(state.recordSeconds)}"
-                state.transcribing -> "Vivian กำลังฟังเสียง…"
-                state.sending -> lastUserText?.let { cleanSubtitle(it) } ?: "Vivian กำลังคิด…"
+                state.recording -> trFormat("chat.listening", formatSeconds(state.recordSeconds))
+                state.transcribing -> tr("chat.transcribing")
+                state.sending -> lastUserText?.let { cleanSubtitle(it) } ?: tr("chat.thinking")
                 else -> lastVivianText?.let { cleanSubtitle(it) } ?: ""
             }
 
@@ -409,7 +428,7 @@ fun ChatScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "แนบรูปภาพแล้ว",
+                        text = tr("chat.attached"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
                     )
                     Spacer(Modifier.width(6.dp))
@@ -476,7 +495,7 @@ fun ChatScreen(
                     // 1. Text chat button (แป้นพิมพ์)
                     AppleGlassButton(
                         icon = Icons.Rounded.Keyboard,
-                        label = "พิมพ์",
+                        label = tr("chat.type"),
                         active = textOpen,
                         activeBrush = Brush.verticalGradient(
                             listOf(Color(0xFFAF52DE), Color(0xFF7849F7))
@@ -496,7 +515,7 @@ fun ChatScreen(
                     )
                     AppleGlassButton(
                         icon = if (state.recording) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        label = if (state.recording) "หยุด" else "ไมค์",
+                        label = if (state.recording) tr("chat.stop") else tr("chat.mic"),
                         active = state.recording,
                         activeBrush = Brush.verticalGradient(
                             listOf(Color(0xFFFF375F), Color(0xFFFF2D55))
@@ -513,24 +532,24 @@ fun ChatScreen(
                             }
                         }
                     )
-                    // 3. Camera / Photo picker (กล้อง/รูปภาพ)
+                    // 3. Live camera (เปิดกล้องจริง ไม่ใช่แนบรูปจากแกลเลอรี)
                     AppleGlassButton(
                         icon = Icons.Rounded.PhotoCamera,
-                        label = "กล้อง",
+                        label = tr("chat.camera"),
                         active = state.attachment != null,
                         activeBrush = Brush.verticalGradient(
                             listOf(Color(0xFF32ADE6), Color(0xFF007AFF))
                         ),
                         onClick = {
                             h(H.Light)
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            launchCamera()
                             showMiniMenu = false
                         }
                     )
                     // 4. Settings button -> open main menu
                     AppleGlassButton(
                         icon = Icons.Rounded.Tune,
-                        label = "เมนูหลัก",
+                        label = tr("chat.mainMenu"),
                         onClick = {
                             h(H.Light)
                             onMenu()
@@ -742,7 +761,7 @@ private fun ComposerPill(
         CircleControl(size = 40.dp, onClick = onPickImage) {
             Icon(
                 imageVector = Icons.Rounded.PhotoCamera,
-                contentDescription = "แนบรูปภาพ",
+                contentDescription = tr("chat.attachImage"),
                 tint = Ink,
                 modifier = Modifier.size(18.dp),
             )
@@ -754,7 +773,7 @@ private fun ComposerPill(
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focusRequester),
-            placeholder = "พิมพ์ข้อความถึง Vivian...",
+            placeholder = tr("chat.composerPh"),
             singleLine = true,
             minHeight = 40.dp,
             chrome = false,
@@ -773,7 +792,7 @@ private fun ComposerPill(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Send,
-                contentDescription = "ส่งข้อความ",
+                contentDescription = tr("chat.send"),
                 tint = Ink.copy(alpha = if (canSend) 1f else 0.4f),
                 modifier = Modifier.size(18.dp),
             )
@@ -792,12 +811,3 @@ private fun cleanSubtitle(text: String): String = text
     .replace(Regex("(?m)^#+\\s*"), "")
     .replace(Regex("\\n{3,}"), "\n\n")
     .trim()
-
-fun moodLabel(mood: String): String = when (mood) {
-    "warm" -> "อบอุ่น"
-    "playful" -> "ขี้เล่น"
-    "tired" -> "เหนื่อยเล็กน้อย"
-    "melancholy" -> "เศร้า ๆ"
-    "yandere" -> "หวง"
-    else -> "สงบ"
-}

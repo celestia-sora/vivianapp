@@ -83,7 +83,7 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize()) {
         PanelHeader(
             eyebrow = "Vivian / Settings",
-            title = "Settings",
+            title = tr("title.settings"),
             onBack = onBack,
             onClose = onClose,
         )
@@ -97,7 +97,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "account") {
-                Section("บัญชี") {
+                Section(tr("status.account")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -118,13 +118,13 @@ fun SettingsScreen(
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = state.email.ifBlank { "เซสชันที่วางโทเคน" },
+                                text = state.email.ifBlank { tr("status.tokenSession") },
                                 style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "เข้าสู่ระบบอยู่",
+                                text = tr("set.loggedIn"),
                                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Color(0xFF7C9A86)),
                             )
                         }
@@ -146,7 +146,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "ออก",
+                                    text = tr("set.signOut"),
                                     style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
                                 )
                             }
@@ -156,9 +156,9 @@ fun SettingsScreen(
             }
 
             item(key = "instructions") {
-                Section("คำสั่งเฉพาะตัว") {
+                Section(tr("set.instructions")) {
                     Text(
-                        text = "บอก Vivian ว่าควรพูดคุยกับคุณแบบไหน — บันทึกไว้ในบัญชีและซิงก์ทุกอุปกรณ์",
+                        text = tr("set.instructionsHint"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 17.sp, color = InkSoft),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -166,7 +166,7 @@ fun SettingsScreen(
                         value = instructions,
                         onValueChange = { if (it.length <= 2_000) instructions = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = "เช่น เรียกฉันว่าฮัทโอะ พูดตรง ๆ ไม่ต้องหวานมาก",
+                        placeholder = tr("set.instructionsPh"),
                         singleLine = false,
                         minHeight = 96.dp,
                     )
@@ -199,7 +199,7 @@ fun SettingsScreen(
                                 )
                             } else {
                                 Text(
-                                    text = "บันทึก",
+                                    text = tr("save"),
                                     style = TextStyle(
                                         fontFamily = SystemSans,
                                         fontWeight = FontWeight.SemiBold,
@@ -214,7 +214,7 @@ fun SettingsScreen(
             }
 
             item(key = "server") {
-                Section("เซิร์ฟเวอร์") {
+                Section(tr("set.server")) {
                     WebTextField(
                         value = baseUrl,
                         onValueChange = { baseUrl = it },
@@ -224,7 +224,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "ค่าเริ่มต้น: vivianlabs.vercel.app",
+                            text = tr("set.serverDefault"),
                             style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
                             modifier = Modifier.weight(1f),
                         )
@@ -240,23 +240,23 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "ใช้ที่อยู่นี้",
+                                text = tr("set.useAddress"),
                                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
                             )
                         }
                     }
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        text = "ใช้ http ได้เฉพาะ localhost / 10.0.2.2 สำหรับทดสอบ",
+                        text = tr("set.serverHttpNote"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft.copy(alpha = 0.8f)),
                     )
                 }
             }
 
             item(key = "danger") {
-                Section("รีเซ็ต Vivian") {
+                Section(tr("set.resetSection")) {
                     Text(
-                        text = "ลบความทรงจำ บทสนทนา และฉากทั้งหมด แล้วเริ่มต้นใหม่กับ Vivian การกระทำนี้ย้อนกลับไม่ได้",
+                        text = tr("set.resetDesc"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 17.sp, color = InkSoft),
                     )
                     Spacer(Modifier.height(11.dp))
@@ -286,7 +286,7 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "รีเซ็ตความทรงจำ",
+                                text = tr("set.resetBtn"),
                                 style = TextStyle(
                                     fontFamily = SystemSans,
                                     fontWeight = FontWeight.SemiBold,
@@ -311,7 +311,7 @@ fun SettingsScreen(
                         style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft.copy(alpha = 0.7f)),
                     )
                     Text(
-                        text = "ข้อมูลความทรงจำซิงก์กับเว็บและเดสก์ท็อป",
+                        text = tr("set.footer"),
                         style = TextStyle(
                             fontFamily = SystemSans,
                             fontSize = 10.sp,
@@ -326,9 +326,9 @@ fun SettingsScreen(
 
     if (confirmReset) {
         ConfirmDialog(
-            title = "รีเซ็ต Vivian?",
-            body = "ความทรงจำ บทสนทนาบนคลาวด์ และฉากจะหายถาวร การกระทำนี้ย้อนกลับไม่ได้",
-            confirm = "รีเซ็ต",
+            title = tr("set.resetTitle"),
+            body = tr("set.resetBody"),
+            confirm = tr("set.resetConfirm"),
             onConfirm = {
                 confirmReset = false
                 onReset()
@@ -339,9 +339,9 @@ fun SettingsScreen(
 
     if (confirmSignOut) {
         ConfirmDialog(
-            title = "ออกจากระบบ?",
-            body = "ประวัติแชทในเครื่องจะถูกลบ แต่ความทรงจำบนคลาวด์ยังอยู่",
-            confirm = "ออกจากระบบ",
+            title = tr("set.signOutTitle"),
+            body = tr("set.signOutBody"),
+            confirm = tr("set.signOutConfirm"),
             onConfirm = {
                 confirmSignOut = false
                 onSignOut()
@@ -404,7 +404,7 @@ private fun ConfirmDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("ยกเลิก", color = InkSoft)
+                Text(tr("cancel"), color = InkSoft)
             }
         },
     )

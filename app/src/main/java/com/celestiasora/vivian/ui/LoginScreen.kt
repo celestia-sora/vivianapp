@@ -160,18 +160,18 @@ fun LoginScreen(
                 )
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "ยินดีต้อนรับกลับ",
+                    text = tr("login.welcome"),
                     style = TextStyle(fontFamily = Family, fontSize = 30.sp, lineHeight = 38.sp, color = Ink),
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "วิเวียนรอคุณอยู่",
+                    text = tr("login.awaiting"),
                     style = TextStyle(fontFamily = Family, fontSize = 30.sp, lineHeight = 38.sp, color = Color(0xFF7C6AA8)),
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(19.dp))
                 Text(
-                    text = "คุยกับวิเวียนด้วยข้อความหรือเสียง ทุกความทรงจำของคุณจะถูกเก็บไว้อย่างปลอดภัย",
+                    text = tr("login.intro"),
                     style = TextStyle(
                         fontFamily = Family,
                         fontSize = 16.sp,
@@ -185,11 +185,11 @@ fun LoginScreen(
 
                 // Mode pills
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ModePill("เข้าสู่ระบบ", mode == AuthMode.SIGN_IN) {
+                    ModePill(tr("login.signIn"), mode == AuthMode.SIGN_IN) {
                         mode = AuthMode.SIGN_IN
                         onDismissError()
                     }
-                    ModePill("สมัครสมาชิก", mode == AuthMode.SIGN_UP) {
+                    ModePill(tr("login.signUp"), mode == AuthMode.SIGN_UP) {
                         mode = AuthMode.SIGN_UP
                         onDismissError()
                     }
@@ -201,7 +201,7 @@ fun LoginScreen(
                     value = email,
                     onValueChange = { email = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "อีเมล",
+                    placeholder = tr("login.email"),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Next,
@@ -212,7 +212,7 @@ fun LoginScreen(
                     value = password,
                     onValueChange = { password = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "รหัสผ่าน",
+                    placeholder = tr("login.password"),
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = KeyboardType.Password,
@@ -220,7 +220,7 @@ fun LoginScreen(
                     ),
                     trailing = {
                         Text(
-                            text = if (visible) "ซ่อน" else "ดู",
+                            text = if (visible) tr("login.hide") else tr("login.show"),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { visible = !visible }
@@ -259,7 +259,7 @@ fun LoginScreen(
                         )
                     } else {
                         Text(
-                            text = if (mode == AuthMode.SIGN_IN) "เข้าสู่ระบบ" else "สร้างบัญชี",
+                            text = if (mode == AuthMode.SIGN_IN) tr("login.signIn") else tr("login.createAccount"),
                             style = TextStyle(
                                 fontFamily = Family,
                                 fontSize = 18.sp,
@@ -272,7 +272,7 @@ fun LoginScreen(
                 if (mode == AuthMode.SIGN_UP) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "เราจะส่งลิงก์ยืนยันไปที่อีเมลของคุณ ยืนยันแล้วจึงเข้าสู่ระบบได้",
+                        text = tr("login.signUpNote"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 16.sp, color = InkSoft),
                         textAlign = TextAlign.Center,
                     )
@@ -283,7 +283,7 @@ fun LoginScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Box(Modifier.weight(1f).height(1.dp).background(Color(0x1F241329)))
                     Text(
-                        text = "หรือ",
+                        text = tr("login.or"),
                         modifier = Modifier.padding(horizontal = 10.dp),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                     )
@@ -318,7 +318,7 @@ fun LoginScreen(
                     GoogleGlyph()
                     Spacer(Modifier.width(13.dp))
                     Text(
-                        text = "ดำเนินการต่อด้วย Google",
+                        text = tr("login.google"),
                         style = TextStyle(fontFamily = Family, fontSize = 17.sp, color = Color(0xFF302439)),
                     )
                     Spacer(Modifier.weight(1f))
@@ -331,7 +331,7 @@ fun LoginScreen(
                 if (googleOpened) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "ทำขั้นตอนในเบราว์เซอร์ให้เสร็จ แล้วกลับมาที่แอปนี้ ระบบจะพากลับเองอัตโนมัติ",
+                        text = tr("login.googleNote"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 16.sp, color = InkSoft),
                         textAlign = TextAlign.Center,
                     )
@@ -340,7 +340,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    text = "มีโทเคนอยู่แล้ว? วางโทเคน",
+                    text = tr("login.haveToken"),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { tokenDialog = true }
@@ -349,7 +349,7 @@ fun LoginScreen(
                 )
 
                 Text(
-                    text = if (helpExpanded) "ซ่อนความช่วยเหลือ" else "ความช่วยเหลือในการเข้าสู่ระบบ",
+                    text = if (helpExpanded) tr("login.hideHelp") else tr("login.help"),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { helpExpanded = !helpExpanded }
@@ -369,12 +369,12 @@ fun LoginScreen(
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Text(
-                            text = "ถ้า Google ไม่พากลับมาแอปอัตโนมัติ ให้ใช้โทเคนจากเบราว์เซอร์แทน",
+                            text = tr("login.helpToken"),
                             style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 16.sp, color = InkSoft),
                         )
-                        HelpStep("1", "เปิด vivianlabs.vercel.app/login ในเบราว์เซอร์แล้วเข้าสู่ระบบด้วย Google")
-                        HelpStep("2", "เปิด DevTools คอนโซล แล้วพิมพ์ localStorage.getItem(\"vivian_auth_token\")")
-                        HelpStep("3", "คัดลอกโทเคนที่ได้ กลับมาแอปนี้ แล้วกด \"วางโทเคน\"")
+                        HelpStep("1", tr("login.helpStep1"))
+                        HelpStep("2", tr("login.helpStep2"))
+                        HelpStep("3", tr("login.helpStep3"))
                     }
                 }
 
@@ -386,7 +386,7 @@ fun LoginScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "เฉพาะคุณและวิเวียนเท่านั้น",
+                        text = tr("login.private"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
                     )
                 }
@@ -570,11 +570,11 @@ private fun TokenDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
         containerColor = Color(0xFFF9F7FA),
-        title = { Text("วางโทเคนเซสชัน", style = TextStyle(fontFamily = Family, fontSize = 22.sp, color = Ink)) },
+        title = { Text(tr("login.pasteTitle"), style = TextStyle(fontFamily = Family, fontSize = 22.sp, color = Ink)) },
         text = {
             Column {
                 Text(
-                    text = "รองรับทั้งโทเคนล้วน ๆ และข้อความที่มีคำว่า Bearer",
+                    text = tr("login.pasteNote"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, lineHeight = 18.sp, color = InkSoft),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -590,12 +590,12 @@ private fun TokenDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank()) {
-                Text("เข้าสู่ระบบ", color = AccentDeep)
+                Text(tr("login.signIn"), color = AccentDeep)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("ยกเลิก", color = InkSoft)
+                Text(tr("cancel"), color = InkSoft)
             }
         },
     )

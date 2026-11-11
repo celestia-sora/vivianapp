@@ -55,7 +55,11 @@ private fun Root(vm: VivianViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val background by vm.background.collectAsStateWithLifecycle()
 
-    VivianTheme(state.themeMode) {
+    // The single language setting drives the interface translation app-wide.
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.celestiasora.vivian.ui.LocalUiLang provides com.celestiasora.vivian.ui.uiLangFor(state.language),
+    ) {
+        VivianTheme(state.themeMode) {
         val view = LocalView.current
         // The web build is light-only, so the system bars always use dark icons.
         SideEffect {
@@ -76,6 +80,7 @@ private fun Root(vm: VivianViewModel) {
             )
         } else {
             MainShell(vm = vm, state = state, background = background)
+        }
         }
     }
 }

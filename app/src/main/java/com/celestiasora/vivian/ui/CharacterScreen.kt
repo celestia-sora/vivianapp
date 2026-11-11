@@ -88,10 +88,23 @@ private val textureQualityOptions = listOf(
     "original" to "Original · no downscale",
 )
 
+/** Sync the pack first (when it is cloud-only), then make it the active model. */
+private fun loadCurrentPack(
+    state: AppState,
+    packId: String,
+    onSyncModel: (String) -> Unit,
+    onSelectModel: (String) -> Unit,
+) {
+    state.syncedModelPacks[packId]?.let { localPack ->
+        val modelId = "$packId:${localPack.manifestPath}"
+        if (state.activeModelId != modelId) onSelectModel(modelId)
+    } ?: onSyncModel(packId)
+}
+
 /**
  * `Character` panel — mirrors the web Model area: a Models / Expression /
  * Pose tab set, a carousel of cloud packages with a Loaded badge, texture
- * quality, zip import and the delete-both-sides action.
+ * quality, zip import and separate delete actions for the device and cloud.
  */
 @Composable
 fun CharacterScreen(
@@ -101,7 +114,9 @@ fun CharacterScreen(
     onRefreshModels: () -> Unit,
     onSyncModel: (String) -> Unit,
     onSelectModel: (String) -> Unit,
-    onDeleteModel: (String) -> Unit,
+    onUnloadModel: () -> Unit,
+    onDeleteDeviceModel: (String) -> Unit,
+    onDeleteCloudModel: (String) -> Unit,
     onUploadZip: (Uri) -> Unit,
     onSetTextureQuality: (String) -> Unit,
     onToggleExpression: (String) -> Unit,
@@ -116,7 +131,7 @@ fun CharacterScreen(
     Column(Modifier.fillMaxSize()) {
         PanelHeader(
             eyebrow = "Vivian / Character",
-            title = "Character",
+            title = tr("title.character"),
             onBack = onBack,
             onClose = onClose,
         )
@@ -130,7 +145,11 @@ fun CharacterScreen(
         ) {
             item(key = "tabs") {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    listOf("Models", "Expression", "Pose").forEachIndexed { index, label ->
+                    listOf(
+                        tr("char.tabModels"),
+                        tr("char.tabExpression"),
+                        tr("char.tabPose"),
+                    ).forEachIndexed { index, label ->
                         CharacterTab(label = label, selected = tab == index) { tab = index }
                     }
                 }
@@ -143,7 +162,9 @@ fun CharacterScreen(
                         onRefreshModels = onRefreshModels,
                         onSyncModel = onSyncModel,
                         onSelectModel = onSelectModel,
-                        onDeleteModel = onDeleteModel,
+                        onUnloadModel = onUnloadModel,
+                        onDeleteDeviceModel = onDeleteDeviceModel,
+                        onDeleteCloudModel = onDeleteCloudModel,
                         onUploadZip = { zipPicker.launch(arrayOf("*/*")) },
                         onSetTextureQuality = onSetTextureQuality,
                         onReloadModel = onReloadModel,
@@ -186,7 +207,9 @@ private fun ModelsTab(
     onRefreshModels: () -> Unit,
     onSyncModel: (String) -> Unit,
     onSelectModel: (String) -> Unit,
-    onDeleteModel: (String) -> Unit,
+    onUnloadModel: () -> Unit,
+    onDeleteDeviceModel: (String) -> Unit,
+    onDeleteCloudModel: (String) -> Unit,
     onUploadZip: () -> Unit,
     onSetTextureQuality: (String) -> Unit,
     onReloadModel: () -> Unit,
@@ -194,7 +217,8 @@ private fun ModelsTab(
 ) {
     var carouselIndex by remember { mutableIntStateOf(0) }
     var expandedQuality by remember { mutableStateOf(false) }
-    var confirmDeletePack by remember { mutableStateOf<CloudModelPack?>(null) }
+    var confirmDeleteDevice by remember { mutableStateOf<CloudModelPack?>(null) }
+    var confirmDeleteCloud by remember { mutableStateOf<CloudModelPack?>(null) }
 
     LaunchedEffect(Unit) {
         onRefreshModels()
@@ -218,7 +242,7 @@ private fun ModelsTab(
             Spacer(Modifier.height(18.dp))
         } else if (pack == null) {
             Text(
-                text = "ยังไม่มีแพ็กโมเดลในคลาวด์",
+                text = tr("char.noPacks"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
             )
             Spacer(Modifier.height(18.dp))
@@ -232,10 +256,9 @@ private fun ModelsTab(
                 busy = busy,
                 // Card click = keep it loaded: sync first, select afterwards.
                 onCardClick = {
-                    state.syncedModelPacks[pack.id]?.let { localPack ->
-                        val modelId = "${pack.id}:${localPack.manifestPath}"
-                        if (state.activeModelId != modelId) onSelectModel(modelId)
-                    } ?: onSyncModel(pack.id)
+                    loadCurrentPack(
+                        state, pack.id, onSyncModel, onSelectModel,
+                    )
                 },
             )
             Spacer(Modifier.height(13.dp))
@@ -243,21 +266,61 @@ private fun ModelsTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                CarouselPill("Prev", enabled = state.models.size > 1 && !busy) {
+                CarouselPill(tr("char.prev"), enabled = state.models.size > 1 && !busy) {
                     carouselIndex = (carouselIndex - 1 + state.models.size) % state.models.size
                 }
-                CarouselPill("Next", enabled = state.models.size > 1 && !busy) {
+                CarouselPill(tr("char.next"), enabled = state.models.size > 1 && !busy) {
                     carouselIndex = (carouselIndex + 1) % state.models.size
                 }
             }
             Spacer(Modifier.height(13.dp))
             StatusLine(state, pack)
+
+            // Load-model action + percentage progress while the pack downloads.
+            val activeOnDevice = state.activeModelId?.startsWith("${pack.id}:") == true
+            val downloading = state.syncingModelId == pack.id
+            if (downloading) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = tr("char.loadingModel") + " ${state.modelSyncProgress}%",
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = Ink,
+                    ),
+                )
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { state.modelSyncProgress / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                    color = Accent,
+                    trackColor = Color(0x33241329),
+                )
+            } else if (!activeOnDevice) {
+                Spacer(Modifier.height(11.dp))
+                FullButton(
+                    label = tr("char.loadModel"),
+                    onClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel) },
+                )
+            } else {
+                Spacer(Modifier.height(11.dp))
+                FullButton(label = tr("char.loaded"), enabled = false, onClick = {})
+                Spacer(Modifier.height(9.dp))
+                FullButton(
+                    label = tr("char.unloadModel"),
+                    enabled = !busy,
+                    onClick = onUnloadModel,
+                )
+            }
             Spacer(Modifier.height(15.dp))
         }
 
         if (pack != null) {
             Text(
-                text = "Texture quality",
+                text = tr("char.textureQuality"),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 5.dp),
@@ -305,9 +368,9 @@ private fun ModelsTab(
                 }
             }
             Spacer(Modifier.height(9.dp))
-            FullButton("Reload model", onClick = onReloadModel)
+            FullButton(tr("char.reloadModel"), onClick = onReloadModel)
             Spacer(Modifier.height(9.dp))
-            FullButton("Reset position & zoom", onClick = onResetPosition)
+            FullButton(tr("char.resetPosition"), onClick = onResetPosition)
             Spacer(Modifier.height(15.dp))
         }
 
@@ -319,14 +382,14 @@ private fun ModelsTab(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "New imports are saved privately to cloud and cached on this device. Include the .model3.json, .moc3, textures and animation files.",
+            text = tr("char.importDesc"),
             style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
             modifier = Modifier.fillMaxWidth(),
         )
         state.modelUsage?.let {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Models + scenes: $it",
+                text = trFormat("char.usage", it),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -334,6 +397,31 @@ private fun ModelsTab(
 
         if (pack != null) {
             Spacer(Modifier.height(19.dp))
+            // Device copy and cloud copy are deleted separately.
+            val onDevice = state.syncedModelPacks.containsKey(pack.id)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (onDevice) Color(0x14D0597F) else Color(0x0DD0597F))
+                    .border(1.dp, DangerInk.copy(alpha = if (onDevice) 0.35f else 0.18f), RoundedCornerShape(12.dp))
+                    .clickable(enabled = onDevice && !busy) { confirmDeleteDevice = pack }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = tr("char.deleteDeviceBtn"),
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = if (onDevice) DangerInk else DangerInk.copy(alpha = 0.45f),
+                    ),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(9.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -341,27 +429,32 @@ private fun ModelsTab(
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0x14D0597F))
                     .border(1.dp, DangerInk.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = !busy) { confirmDeletePack = pack }
+                    .clickable(enabled = !busy) { confirmDeleteCloud = pack }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Delete this package from cloud and this device",
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = DangerInk),
+                    text = tr("char.deleteCloudBtn"),
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = DangerInk,
+                    ),
                     textAlign = TextAlign.Center,
                 )
             }
         }
     }
 
-    confirmDeletePack?.let { target ->
+    confirmDeleteDevice?.let { target ->
         AlertDialog(
-            onDismissRequest = { confirmDeletePack = null },
+            onDismissRequest = { confirmDeleteDevice = null },
             shape = RoundedCornerShape(24.dp),
             containerColor = Color(0xFFF9F7FA),
             title = {
                 Text(
-                    text = "ลบแพ็กโมเดล?",
+                    text = tr("char.deleteDeviceTitle"),
                     style = TextStyle(
                         fontFamily = SystemSans,
                         fontWeight = FontWeight.SemiBold,
@@ -372,17 +465,17 @@ private fun ModelsTab(
             },
             text = {
                 Text(
-                    text = "\"${target.name}\" จะถูกลบจากคลาวด์และจากเครื่องนี้ทันที ถ้ากำลังใช้อยู่ Vivian จะกลับไปเป็นโมเดลว่าง",
+                    text = trFormat("char.deleteDeviceBody", target.name),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmDeletePack = null
-                    onDeleteModel(target.id)
+                    confirmDeleteDevice = null
+                    onDeleteDeviceModel(target.id)
                 }) {
                     Text(
-                        text = "ลบ",
+                        text = tr("delete"),
                         style = TextStyle(
                             fontFamily = SystemSans,
                             fontWeight = FontWeight.SemiBold,
@@ -393,9 +486,58 @@ private fun ModelsTab(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeletePack = null }) {
+                TextButton(onClick = { confirmDeleteDevice = null }) {
                     Text(
-                        text = "ยกเลิก",
+                        text = tr("cancel"),
+                        style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
+                    )
+                }
+            },
+        )
+    }
+
+    confirmDeleteCloud?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteCloud = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color(0xFFF9F7FA),
+            title = {
+                Text(
+                    text = tr("char.deleteCloudTitle"),
+                    style = TextStyle(
+                        fontFamily = SystemSans,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        color = Ink,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    text = trFormat("char.deleteCloudBody", target.name),
+                    style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteCloud = null
+                    onDeleteCloudModel(target.id)
+                }) {
+                    Text(
+                        text = tr("delete"),
+                        style = TextStyle(
+                            fontFamily = SystemSans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = DangerInk,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteCloud = null }) {
+                    Text(
+                        text = tr("cancel"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
                     )
                 }
@@ -501,17 +643,17 @@ private fun ModelCard(
         when {
             active -> {
                 badgeBg = LoadedGreen
-                badgeText = "Loaded"
+                badgeText = tr("char.badgeLoaded")
                 badgeTextInk = Color.White
             }
             synced -> {
                 badgeBg = Color(0xE6FFFFFF)
-                badgeText = "On device"
+                badgeText = tr("char.badgeOnDevice")
                 badgeTextInk = Ink
             }
             else -> {
                 badgeBg = Color(0x73FFFFFF)
-                badgeText = "Cloud"
+                badgeText = tr("char.badgeCloud")
                 badgeTextInk = Ink
             }
         }
@@ -565,7 +707,7 @@ private fun ModelCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = if (synced) "On this device" else "Cloud model",
+                    text = if (synced) tr("char.onThisDevice") else tr("char.cloudModel"),
                     style = TextStyle(
                         fontFamily = SystemSans,
                         fontSize = 11.sp,
@@ -640,10 +782,9 @@ private fun StatusLine(state: AppState, pack: CloudModelPack) {
         Spacer(Modifier.width(7.dp))
         Text(
             text = when {
-                loaded ->
-                    "Live2D Loaded — ${local.expressions.size} expressions · ${local.motionGroups.size} motions"
-                local != null -> "On this device — not loaded yet"
-                else -> "Not on this device yet — tap the card to download"
+                loaded -> trFormat("char.statusLoaded", local.expressions.size, local.motionGroups.size)
+                local != null -> tr("char.statusOnDevice")
+                else -> tr("char.statusNotDevice")
             },
             style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
             maxLines = 1,
@@ -656,6 +797,7 @@ private fun StatusLine(state: AppState, pack: CloudModelPack) {
 private fun FullButton(
     label: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -663,16 +805,21 @@ private fun FullButton(
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x8CFFFFFF))
+            .background(if (enabled) Color(0x8CFFFFFF) else Color(0x59FFFFFF))
             .border(1.dp, Color(0x26241329), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             modifier = Modifier.weight(1f),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 12.5.sp, color = Ink),
+            style = TextStyle(
+                fontFamily = SystemSans,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.5.sp,
+                color = if (enabled) Ink else InkSoft,
+            ),
         )
         trailing?.invoke()
     }
@@ -701,7 +848,7 @@ private fun ImportBox(
     ) {
         if (uploading) {
             Text(
-                text = "อัปโหลดขึ้นคลาวด์… $progress%",
+                text = trFormat("char.uploading", progress),
                 style = TextStyle(
                     fontFamily = SystemSans,
                     fontWeight = FontWeight.SemiBold,
@@ -720,7 +867,7 @@ private fun ImportBox(
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                text = "แพ็กจะถูกแบ่งเป็นชิ้น ๆ ส่งขึ้นคลาวด์ทีละ 16 MB",
+                text = tr("char.uploadNote"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
             )
         } else {
@@ -732,7 +879,7 @@ private fun ImportBox(
             )
             Spacer(Modifier.height(7.dp))
             Text(
-                text = "เลือกไฟล์ .zip เพื่ออัปโหลดโมเดล",
+                text = tr("char.importTitle"),
                 style = TextStyle(
                     fontFamily = SystemSans,
                     fontWeight = FontWeight.SemiBold,
@@ -757,13 +904,13 @@ private fun ExpressionsTab(state: AppState, onToggleExpression: (String) -> Unit
     Column(Modifier.fillMaxWidth()) {
         if (local == null) {
             Text(
-                text = "ยังไม่มีโมเดลที่ใช้งานอยู่ — ไปที่แท็บ Models เพื่อเลือกโมเดลก่อนนะ",
+                text = tr("char.expressionsEmpty"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
             )
             return@Column
         }
         Text(
-            text = "เลือกอารมณ์ที่จะให้ Vivian อยู่ตอนโมเดลโหลด (${state.activeExpressions.size} อารมณ์)",
+            text = trFormat("char.expressionsHint", state.activeExpressions.size),
             style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
         )
         Spacer(Modifier.height(11.dp))
@@ -797,7 +944,7 @@ private fun ExpressionsTab(state: AppState, onToggleExpression: (String) -> Unit
         }
         Spacer(Modifier.height(9.dp))
         Text(
-            text = "Vivian จะเรียกอารมณ์ที่เลือกไว้ทุกครั้งที่โมเดลนี้โหลด",
+            text = tr("char.expressionsNote"),
             style = TextStyle(
                 fontFamily = SystemSans,
                 fontSize = 10.sp,
@@ -814,13 +961,13 @@ private fun PoseTab(state: AppState) {
     Column(Modifier.fillMaxWidth()) {
         if (local == null) {
             Text(
-                text = "ยังไม่มีโมเดลที่ใช้งานอยู่ — ไปที่แท็บ Models เพื่อเลือกโมเดลก่อนนะ",
+                text = tr("char.expressionsEmpty"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
             )
             return@Column
         }
         Text(
-            text = "โมเดลนี้มี ${local.motionGroups.size} กลุ่มมูฟเมนต์",
+            text = trFormat("char.poseCount", local.motionGroups.size),
             style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
         )
         Spacer(Modifier.height(11.dp))
@@ -841,7 +988,7 @@ private fun PoseTab(state: AppState) {
         }
         if (local.motionGroups.isEmpty()) {
             Text(
-                text = "โมเดลนี้ยังไม่มีไฟล์มูฟเมนต์ (.motion3.json)",
+                text = tr("char.poseEmpty"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
             )
         }

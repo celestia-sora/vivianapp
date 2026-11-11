@@ -1,5 +1,6 @@
 package com.celestiasora.vivian.data
 
+import com.celestiasora.vivian.ui.dataString
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -49,7 +50,7 @@ class VivianApi(
                 .post(body.toString().toRequestBody(JSON))
         )
         val token = JSONObject(response).optString("access_token")
-        if (token.isBlank()) throw ApiException(401, "เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้งนะคะ")
+        if (token.isBlank()) throw ApiException(401, dataString(settings.language, "err.signInFail"))
         return token
     }
 
@@ -61,12 +62,12 @@ class VivianApi(
                 .url("$authBase/api/auth/signup")
                 .post(body.toString().toRequestBody(JSON))
         )
-        // The service answers with a generic success message; keep the copy in
-        // Thai and identical for new and existing addresses.
+        // The service answers with a generic success message; keep the copy
+        // localized and identical for new and existing addresses.
         if (JSONObject(response).optBoolean("ok", false)) {
-            return "ส่งลิงก์ยืนยันไปที่อีเมลแล้ว ตรวจสอบกล่องจดหมายก่อนเข้าสู่ระบบนะคะ"
+            return dataString(settings.language, "err.verifySent")
         }
-        return "ตรวจอีเมลเพื่อยืนยันบัญชีของคุณ"
+        return dataString(settings.language, "err.checkEmail")
     }
 
     /**
@@ -96,6 +97,31 @@ class VivianApi(
         getVoicePreferences()
     }
 
+    // ---------------------------------------------------------------- status
+
+    /**
+     * Status-board probes. A probe never throws for an HTTP error status — any
+     * answered response proves the service is reachable. Only a network
+     * failure (DNS, TLS, timeout) means "offline".
+     */
+    private fun probe(url: String): Int {
+        val response = try {
+            client.newCall(authorized(url).build()).execute()
+        } catch (_: Exception) {
+            throw ApiException(0, "offline")
+        }
+        return response.use { it.code }
+    }
+
+    /** Vercel API + the stored bearer session. */
+    fun probeApi(): Int = probe("$apiBase/api/models")
+
+    /** The Vercel API's data layer (Supabase-backed reads). */
+    fun probeSupabase(): Int = probe("$apiBase/api/conversations?offset=0")
+
+    /** vivianAuth on Cloudflare Workers. */
+    fun probeCloudflare(): Int = probe("$authBase/api/me")
+
     // ------------------------------------------------------------------ chat
 
     fun chat(
@@ -119,7 +145,7 @@ class VivianApi(
             )
         }
         if (payload.length() == 0 && imageDataUrl == null) {
-            throw ApiException(400, "พิมพ์ข้อความหรือแนบรูปก่อนนะคะ")
+            throw ApiException(400, dataString(settings.language, "err.needTextOrImage"))
         }
         val body = JSONObject()
             .put("mode", "chat")
@@ -143,7 +169,7 @@ class VivianApi(
         }
         val root = JSONObject(response)
         val text = root.optString("text")
-        if (text.isBlank()) throw ApiException(502, root.optString("error", "Vivian ยังตอบไม่ได้ตอนนี้"))
+        if (text.isBlank()) throw ApiException(502, root.optString("error", dataString(settings.language, "err.noReply")))
         val scene = root.optJSONObject("scene")
         val sceneId = if (scene?.optBoolean("change") == true) scene.optString("id").takeIf { it.isNotBlank() } else null
         return ChatResult(
@@ -168,7 +194,7 @@ class VivianApi(
                 add(
                     ConversationSummary(
                         id = id,
-                        title = item.optString("title", "บทสนทนา"),
+                        title = item.optString("title", dataString(settings.language, "conv.untitled")),
                         updatedAt = item.optLong("updatedAt", 0L),
                     )
                 )
@@ -283,7 +309,7 @@ class VivianApi(
                 add(
                     SceneItem(
                         id = id,
-                        label = item.optString("label", "ฉาก"),
+                        label = item.optString("label", dataString(settings.language, "err.sceneDefault")),
                         imageUrl = absolute(item.optString("imageUrl")),
                         thumbnailUrl = absolute(item.optString("thumbnailUrl")),
                         updatedAt = item.optString("updatedAt").takeIf { it.isNotBlank() },
@@ -385,7 +411,7 @@ class VivianApi(
         val response = execute(authorized("$apiBase/api/models/$packId"))
         val root = JSONObject(response)
         val url = root.optString("url")
-        if (url.isBlank()) throw ApiException(502, "ระบบโมเดลยังไม่พร้อมใช้งานชั่วคราว")
+        if (url.isBlank()) throw ApiException(502, dataString(settings.language, "err.modelServiceDown"))
         return ModelDownloadTicket(
             url = url,
             byteSize = root.optLong("byteSize", 0),
@@ -399,12 +425,12 @@ class VivianApi(
      */
     fun downloadModelPackage(ticket: ModelDownloadTicket, target: File, onProgress: (Int) -> Unit) {
         if (ticket.byteSize < 1 || ticket.byteSize > MAX_PACKAGE_BYTES) {
-            throw ApiException(502, "ขนาดแพ็กโมเดลไม่ถูกต้อง")
+            throw ApiException(502, dataString(settings.language, "err.invalidPackSize"))
         }
         val response = try {
             downloads.newCall(Request.Builder().url(ticket.url).get().build()).execute()
         } catch (_: Exception) {
-            throw ApiException(0, "ดาวน์โหลดโมเดลไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่นะคะ")
+            throw ApiException(0, dataString(settings.language, "err.downloadFail"))
         }
         response.use {
             if (!it.isSuccessful) throw parseError(it.code, runCatching { it.body.string() }.getOrDefault(""))
@@ -417,7 +443,7 @@ class VivianApi(
                     val read = source.read(buffer)
                     if (read == -1) break
                     total += read
-                    if (total > ticket.byteSize) throw ApiException(502, "ไฟล์โมเดลที่ดาวน์โหลดมาไม่สมบูรณ์")
+                    if (total > ticket.byteSize) throw ApiException(502, dataString(settings.language, "err.downloadIncomplete"))
                     sink.write(buffer, 0, read)
                     val percent = ((total * 100) / ticket.byteSize).toInt()
                     if (percent != lastPercent) {
@@ -426,7 +452,7 @@ class VivianApi(
                     }
                 }
             }
-            if (total != ticket.byteSize) throw ApiException(502, "ดาวน์โหลดโมเดลไม่ครบ ลองอีกครั้งนะคะ")
+            if (total != ticket.byteSize) throw ApiException(502, dataString(settings.language, "err.downloadShort"))
         }
     }
 
@@ -456,7 +482,7 @@ class VivianApi(
             execute(authorized("$apiBase/api/models").post(body.toString().toRequestBody(JSON)))
         )
         val id = root.optString("id").ifBlank { root.optJSONObject("pack")?.optString("id").orEmpty() }
-        if (id.isBlank()) throw ApiException(502, "ระบบจัดเก็บโมเดลยังใช้ไม่ได้ชั่วคราว")
+        if (id.isBlank()) throw ApiException(502, dataString(settings.language, "err.storageUnavailable"))
         return ModelUploadDraft(id = id, byteSize = root.optLong("byteSize", byteSize))
     }
 
@@ -509,7 +535,7 @@ class VivianApi(
                 } catch (error: ApiException) {
                     throw error
                 } catch (_: Exception) {
-                    throw ApiException(0, "อัปโหลดโมเดลไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่นะคะ")
+                    throw ApiException(0, dataString(settings.language, "err.uploadFail"))
                 }
                 uploaded += length
                 val percent = ((uploaded * 100) / size).toInt()
@@ -540,7 +566,7 @@ class VivianApi(
         val target = if (url.startsWith("http")) url else absolute(url)
         val response = client.newCall(Request.Builder().url(target).get().build()).execute()
         response.use {
-            if (!it.isSuccessful) throw ApiException(it.code, "โหลดรูปไม่สำเร็จ")
+            if (!it.isSuccessful) throw ApiException(it.code, dataString(settings.language, "err.imageLoadFail"))
             return it.body.bytes()
         }
     }
@@ -601,7 +627,7 @@ class VivianApi(
                 throw parseError(it.code, raw)
             }
             val bytes = it.body.bytes()
-            if (bytes.isEmpty()) throw ApiException(502, "Vivian ยังพูดไม่ได้ตอนนี้")
+            if (bytes.isEmpty()) throw ApiException(502, dataString(settings.language, "err.ttsEmpty"))
             return bytes
         }
     }
@@ -630,14 +656,14 @@ class VivianApi(
                 runCatching { Thread.sleep(700) }
             }
         }
-        throw last ?: ApiException(0, "เชื่อมต่อ Vivian ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่นะคะ")
+        throw last ?: ApiException(0, dataString(settings.language, "err.connectFail"))
     }
 
     private fun execute(request: Request.Builder): String {
         val response = try {
             client.newCall(request.build()).execute()
         } catch (error: Exception) {
-            throw ApiException(0, "เชื่อมต่อ Vivian ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่นะคะ")
+            throw ApiException(0, dataString(settings.language, "err.connectFail"))
         }
         response.use {
             val body = runCatching { it.body.string() }.getOrDefault("")
@@ -653,71 +679,71 @@ class VivianApi(
         if (serverMessage?.contains("Bot check", ignoreCase = true) == true) code = "TURNSTILE"
         val mapped = when {
             code == "AUTH_REQUIRED" || serverMessage.equals("Please sign in", ignoreCase = true) ->
-                "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่"
+                dataString(settings.language, "err.sessionExpired")
             serverMessage?.contains("Invalid email or password", ignoreCase = true) == true ->
-                "อีเมลหรือรหัสผ่านไม่ถูกต้อง"
+                dataString(settings.language, "err.badCredentials")
             serverMessage?.contains("Email not confirmed", ignoreCase = true) == true ->
-                "ยังไม่ได้ยืนยันอีเมล กรุณายืนยันแล้วเข้าสู่ระบบอีกครั้ง"
+                dataString(settings.language, "err.emailUnconfirmed")
             serverMessage?.contains("valid email", ignoreCase = true) == true ->
-                "อีเมลไม่ถูกต้อง"
+                dataString(settings.language, "err.badEmail")
             serverMessage?.contains("at least 8 characters", ignoreCase = true) == true ->
-                "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร"
+                dataString(settings.language, "err.shortPassword")
             code == "TURNSTILE" ->
-                "เซิร์ฟเวอร์เปิดระบบกันบอตอยู่ กรุณาเข้าสู่ระบบด้วย Google แทนนะคะ"
+                dataString(settings.language, "err.turnstile")
             code == "RATE_LIMITED" || status == 429 ->
-                "ช้าไปนิดนึงนะคะ ลองอีกครั้งในอีกสักครู่"
+                dataString(settings.language, "err.rateLimited")
             code == "SEARCH_UNAVAILABLE" ->
-                "ระบบค้นหาขัดข้อง ตอนนี้ใช้ไม่ได้"
+                dataString(settings.language, "err.searchDown")
             code == "CHAT_NOT_CONFIGURED" ->
-                "ระบบสนทนายังไม่พร้อมใช้งานชั่วคราว"
+                dataString(settings.language, "err.chatDown")
             code == "HISTORY_UNAVAILABLE" ->
-                "ประวัติบทสนทนายังใช้งานไม่ได้ชั่วคราว"
+                dataString(settings.language, "err.historyDown")
             status == 409 ->
-                "บทสนทนานี้ถูกลบไปแล้ว เริ่มบทสนทนาใหม่นะคะ"
+                dataString(settings.language, "err.convDeleted")
             serverMessage?.contains("50 scenes", ignoreCase = true) == true ->
-                "คลังฉากเต็มแล้ว (50 ฉาก) ลบฉากเก่าก่อนนะคะ"
+                dataString(settings.language, "err.scenesFull")
             serverMessage?.contains("scene label", ignoreCase = true) == true ->
-                "ตั้งชื่อฉาก 1-50 ตัวอักษร โดยไม่ใช้สัญลักษณ์พิเศษ"
+                dataString(settings.language, "err.sceneLabel")
             serverMessage?.contains("under 8 MB", ignoreCase = true) == true ->
-                "รูปต้องมีขนาดไม่เกิน 8 MB"
+                dataString(settings.language, "err.imageSize")
             serverMessage?.contains("JPG, PNG, WebP or AVIF", ignoreCase = true) == true ->
-                "ใช้ได้เฉพาะรูป JPG, PNG, WebP หรือ AVIF"
+                dataString(settings.language, "err.imageType")
             serverMessage?.contains("image or enter an image URL", ignoreCase = true) == true ->
-                "เลือกรูปหรือใส่ลิงก์รูปก่อนนะคะ"
+                dataString(settings.language, "err.pickImage")
             serverMessage?.contains("Scene not found", ignoreCase = true) == true ->
-                "ไม่พบฉากนี้ อาจถูกลบไปแล้ว"
+                dataString(settings.language, "err.sceneNotFound")
             serverMessage?.contains("Scene changed", ignoreCase = true) == true ->
-                "ฉากถูกแก้ไขจากอุปกรณ์อื่น ลองอีกครั้งนะคะ"
+                dataString(settings.language, "err.sceneChanged")
             serverMessage?.contains("Scene image", ignoreCase = true) == true ||
                 serverMessage?.contains("Scene storage", ignoreCase = true) == true ->
-                "ระบบฉากยังใช้งานไม่ได้ชั่วคราว"
+                dataString(settings.language, "err.sceneServiceDown")
             serverMessage?.contains("Invalid scene image", ignoreCase = true) == true ||
                 serverMessage?.contains("Unsupported scene image", ignoreCase = true) == true ->
-                "รูปนี้ใช้ไม่ได้ ลองรูปอื่นนะคะ"
+                dataString(settings.language, "err.badImage")
             serverMessage?.contains("Invalid memory", ignoreCase = true) == true ->
-                "ความจำต้องมีความยาว 1-500 ตัวอักษร"
+                dataString(settings.language, "err.memoryLength")
             serverMessage?.contains("Memory database", ignoreCase = true) == true ->
-                "ระบบความจำยังไม่พร้อมใช้งานชั่วคราว"
+                dataString(settings.language, "err.memoryDbDown")
             serverMessage?.contains("Invalid model size", ignoreCase = true) == true ||
                 serverMessage?.contains("Invalid model3", ignoreCase = true) == true ->
-                "แพ็กโมเดลนี้ไม่ถูกต้อง"
+                dataString(settings.language, "err.badModelPack")
             serverMessage?.contains("Could not download this model", ignoreCase = true) == true ||
                 serverMessage?.contains("Model download", ignoreCase = true) == true ->
-                "ดาวน์โหลดโมเดลไม่สำเร็จ ลองอีกครั้งนะคะ"
+                dataString(settings.language, "err.modelDownloadFail")
             serverMessage?.contains("Model not found", ignoreCase = true) == true ->
-                "ไม่พบแพ็กโมเดลนี้ อาจถูกลบไปแล้ว"
+                dataString(settings.language, "err.modelNotFound")
             serverMessage?.contains("Cloud storage", ignoreCase = true) == true ->
-                "ระบบจัดเก็บโมเดลยังใช้ไม่ได้ชั่วคราว"
+                dataString(settings.language, "err.storageUnavailable")
             else -> null
         }
         val message = mapped ?: serverMessage ?: when (status) {
-            0 -> "เชื่อมต่อ Vivian ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่นะคะ"
-            401 -> "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่"
-            403 -> "บัญชีนี้ไม่ได้รับอนุญาตให้เข้าใช้งาน"
-            404 -> "ไม่พบข้อมูลที่ต้องการ"
-            429 -> "ช้าไปนิดนึงนะคะ ลองอีกครั้งในอีกสักครู่"
-            503 -> "Vivian ยังไม่พร้อมใช้งานชั่วคราว"
-            else -> "เกิดข้อผิดพลาด ($status) ลองอีกครั้งนะคะ"
+            0 -> dataString(settings.language, "err.connectFail")
+            401 -> dataString(settings.language, "err.sessionExpired")
+            403 -> dataString(settings.language, "err.forbidden")
+            404 -> dataString(settings.language, "err.notFound")
+            429 -> dataString(settings.language, "err.rateLimited")
+            503 -> dataString(settings.language, "err.unavailable")
+            else -> dataString(settings.language, "err.genericCode").format(status)
         }
         return ApiException(status, message, code)
     }
@@ -779,7 +805,7 @@ class VivianApi(
                 if (read == -1) break
                 filled += read
             }
-            if (filled < sink.size) throw ApiException(502, "อ่านไฟล์โมเดลไม่สำเร็จ ลองอีกครั้งนะคะ")
+            if (filled < sink.size) throw ApiException(502, dataString(settings.language, "err.readFail"))
         }
     }
 

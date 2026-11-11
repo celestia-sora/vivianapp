@@ -112,7 +112,7 @@ fun ScenesScreen(
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "โหลดใหม่",
+                            contentDescription = tr("memory.reload"),
                             tint = Ink,
                             modifier = Modifier.size(15.dp),
                         )
@@ -137,7 +137,7 @@ fun ScenesScreen(
 
             item(span = { GridItemSpan(2) }, key = "label") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("คลังฉาก")
+                    SectionLabel(tr("scene.gallery"))
                     Spacer(Modifier.weight(1f))
                     Row(
                         modifier = Modifier
@@ -151,7 +151,7 @@ fun ScenesScreen(
                         Icon(Icons.Rounded.Add, null, tint = Ink, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = "เพิ่มฉาก",
+                            text = tr("scene.add"),
                             style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
                         )
                     }
@@ -195,13 +195,13 @@ fun ScenesScreen(
             containerColor = Color(0xFFF9F7FA),
             title = {
                 Text(
-                    "ลบฉากนี้?",
+                    tr("scene.deleteTitle"),
                     style = TextStyle(fontFamily = SystemSans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Ink),
                 )
             },
             text = {
                 Text(
-                    "“${scene.label}” จะถูกลบออกจากคลังฉากของคุณ",
+                    trFormat("scene.deleteBody", scene.label),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, lineHeight = 20.sp, color = InkSoft),
                 )
             },
@@ -210,12 +210,12 @@ fun ScenesScreen(
                     deleteTarget = null
                     onDelete(scene.id)
                 }) {
-                    Text("ลบ", color = Color(0xFFB23A5B))
+                    Text(tr("delete"), color = Color(0xFFB23A5B))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) {
-                    Text("ยกเลิก", color = InkSoft)
+                    Text(tr("cancel"), color = InkSoft)
                 }
             },
         )
@@ -273,11 +273,11 @@ private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "เวทีเริ่มต้นของ Vivian",
+                    text = tr("scene.stageDefault"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
                 )
                 Text(
-                    text = "ยังไม่ได้เลือกฉาก",
+                    text = tr("scene.noneSelected"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                 )
             }
@@ -290,7 +290,7 @@ private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?) {
                     .padding(14.dp)
             ) {
                 Text(
-                    text = active?.label ?: "เวทีเริ่มต้นของ Vivian",
+                    text = active?.label ?: tr("scene.stageDefault"),
                     style = TextStyle(
                         fontFamily = SystemSans,
                         fontWeight = FontWeight.SemiBold,
@@ -299,7 +299,7 @@ private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?) {
                     ),
                 )
                 Text(
-                    text = if (active == null) "ยังไม่ได้เลือกฉาก" else "ฉากปัจจุบัน",
+                    text = if (active == null) tr("scene.noneSelected") else tr("scene.current"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Color(0xCCFFFFFF)),
                 )
             }
@@ -315,7 +315,7 @@ private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?) {
                 .padding(horizontal = 9.dp, vertical = 3.dp)
         ) {
             Text(
-                text = if (active == null) "อัตโนมัติ" else "เลือกเอง",
+                text = if (active == null) tr("scene.auto") else tr("scene.manual"),
                 style = TextStyle(
                     fontFamily = SystemSans,
                     fontWeight = FontWeight.SemiBold,
@@ -352,7 +352,7 @@ private fun ClearSceneTile(active: Boolean, onClick: () -> Unit) {
         )
         Spacer(Modifier.height(7.dp))
         Text(
-            text = "ปิดฉาก",
+            text = tr("scene.closeTile"),
             style = TextStyle(
                 fontFamily = SystemSans,
                 fontWeight = FontWeight.Medium,
@@ -361,7 +361,7 @@ private fun ClearSceneTile(active: Boolean, onClick: () -> Unit) {
             ),
         )
         Text(
-            text = "ใช้เวทีเริ่มต้น",
+            text = tr("scene.useDefault"),
             style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
         )
     }
@@ -449,7 +449,7 @@ private fun SceneTile(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "ลบฉาก",
+                    contentDescription = tr("scene.deleteTile"),
                     tint = Ink,
                     modifier = Modifier.size(13.dp),
                 )
@@ -491,22 +491,22 @@ private fun AddSceneDialog(
         containerColor = Color(0xFFF9F7FA),
         title = {
             Text(
-                "เพิ่มฉากใหม่",
+                tr("scene.addTitle"),
                 style = TextStyle(fontFamily = SystemSans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Ink),
             )
         },
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    TagSelectable("อัปโหลดรูป", mode == 0, Icons.Rounded.Upload) { mode = 0 }
-                    TagSelectable("ลิงก์รูป", mode == 1, Icons.Rounded.Link) { mode = 1 }
+                    TagSelectable(tr("scene.tabUpload"), mode == 0, Icons.Rounded.Upload) { mode = 0 }
+                    TagSelectable(tr("scene.tabLink"), mode == 1, Icons.Rounded.Link) { mode = 1 }
                 }
                 Spacer(Modifier.height(13.dp))
                 WebTextField(
                     value = label,
                     onValueChange = { if (it.length <= 50) label = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "ชื่อฉาก เช่น ห้องนอนยามค่ำ",
+                    placeholder = tr("scene.namePh"),
                 )
                 Spacer(Modifier.height(9.dp))
                 if (mode == 0) {
@@ -527,7 +527,7 @@ private fun AddSceneDialog(
                         Icon(Icons.Rounded.Upload, null, tint = InkMuted, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(9.dp))
                         Text(
-                            text = if (uri == null) "เลือกรูป (ไม่เกิน 8 MB)" else "เลือกรูปแล้ว · แตะเพื่อเปลี่ยน",
+                            text = if (uri == null) tr("scene.pickImage") else tr("scene.pickedImage"),
                             style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = Ink),
                         )
                     }
@@ -541,7 +541,7 @@ private fun AddSceneDialog(
                 }
                 Spacer(Modifier.height(9.dp))
                 Text(
-                    text = "รูปจะถูกประมวลผลและเก็บไว้ในคลังฉากของคุณ",
+                    text = tr("scene.note"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 17.sp, color = InkSoft),
                 )
             }
@@ -557,12 +557,12 @@ private fun AddSceneDialog(
                 },
                 enabled = label.isNotBlank() && (if (mode == 0) uri != null else url.isNotBlank()),
             ) {
-                Text("เพิ่ม", color = InkMuted)
+                Text(tr("scene.addConfirm"), color = InkMuted)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("ยกเลิก", color = InkSoft)
+                Text(tr("cancel"), color = InkSoft)
             }
         },
     )

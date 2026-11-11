@@ -444,7 +444,7 @@ fun VivianTopBar(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "ย้อนกลับ",
+                        contentDescription = tr("back"),
                         tint = Ink,
                     )
                 }
@@ -512,7 +512,7 @@ fun PanelHeader(
             IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "ย้อนกลับ",
+                    contentDescription = tr("back"),
                     tint = Ink,
                     modifier = Modifier.size(18.dp),
                 )
@@ -554,7 +554,7 @@ fun PanelHeader(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "ปิด",
+                    contentDescription = tr("close"),
                     tint = Ink,
                     modifier = Modifier.size(16.dp),
                 )

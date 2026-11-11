@@ -132,7 +132,11 @@ fun MainShell(
     }
 
     LaunchedEffect(state.screen) {
-        if (state.screen == Screen.CONVERSATIONS) vm.refreshConversations()
+        when (state.screen) {
+            Screen.CONVERSATIONS -> vm.refreshConversations()
+            Screen.STATUS -> vm.checkCloudStatus()
+            else -> Unit
+        }
     }
 
     BackHandler(enabled = state.screen != Screen.CHAT) {
@@ -269,7 +273,9 @@ fun MainShell(
                         onRefreshModels = vm::refreshModels,
                         onSyncModel = vm::syncModel,
                         onSelectModel = vm::selectModel,
-                        onDeleteModel = vm::deleteModelPack,
+                        onUnloadModel = vm::unloadModel,
+                        onDeleteDeviceModel = vm::deleteModelFromDevice,
+                        onDeleteCloudModel = vm::deleteModelFromCloud,
                         onUploadZip = vm::uploadModelZip,
                         onSetTextureQuality = vm::setTextureQuality,
                         onToggleExpression = vm::toggleExpression,
@@ -333,7 +339,7 @@ private fun MenuPanel(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PanelHeader(
             eyebrow = "Vivian / Menu",
-            title = "Menu",
+            title = tr("title.menu"),
             onClose = onClose,
         )
         Column(
@@ -356,20 +362,20 @@ private fun MenuPanel(
                 Icon(Icons.Rounded.Add, null, tint = Ink, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    text = "New Chat",
+                    text = tr("menu.newChat"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
                 )
             }
 
             Spacer(Modifier.height(10.dp))
 
-            MenuItem(Icons.AutoMirrored.Rounded.Chat, "Conversations", onNavigate, Screen.CONVERSATIONS)
-            MenuItem(Icons.Rounded.Psychology, "Memories", onNavigate, Screen.MEMORY)
-            MenuItem(Icons.Rounded.Checkroom, "Character", onNavigate, Screen.CHARACTER)
-            MenuItem(Icons.Rounded.Image, "Scenes", onNavigate, Screen.SCENES)
-            MenuItem(Icons.AutoMirrored.Rounded.VolumeUp, "Voice", onNavigate, Screen.VOICE)
-            MenuItem(Icons.Rounded.BarChart, "Status", onNavigate, Screen.STATUS)
-            MenuItem(Icons.Rounded.Tune, "Settings", onNavigate, Screen.SETTINGS)
+            MenuItem(Icons.AutoMirrored.Rounded.Chat, tr("title.conversations"), onNavigate, Screen.CONVERSATIONS)
+            MenuItem(Icons.Rounded.Psychology, tr("title.memories"), onNavigate, Screen.MEMORY)
+            MenuItem(Icons.Rounded.Checkroom, tr("title.character"), onNavigate, Screen.CHARACTER)
+            MenuItem(Icons.Rounded.Image, tr("title.scenes"), onNavigate, Screen.SCENES)
+            MenuItem(Icons.AutoMirrored.Rounded.VolumeUp, tr("title.voice"), onNavigate, Screen.VOICE)
+            MenuItem(Icons.Rounded.BarChart, tr("title.status"), onNavigate, Screen.STATUS)
+            MenuItem(Icons.Rounded.Tune, tr("title.settings"), onNavigate, Screen.SETTINGS)
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -432,7 +438,7 @@ private fun ConversationsPanel(
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             PanelHeader(
                 eyebrow = "Vivian / Conversations",
-                title = state.previewConversationTitle.ifBlank { "ประวัติบทสนทนา" },
+                title = state.previewConversationTitle.ifBlank { tr("conv.historyTitle") },
                 onBack = onDismissPreview,
                 onClose = onClose,
             )
@@ -454,7 +460,7 @@ private fun ConversationsPanel(
                             color = Accent,
                         )
                         Text(
-                            text = "กำลังโหลดข้อความ…",
+                            text = tr("conv.loadingMsgs"),
                             style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
                         )
                     }
@@ -467,7 +473,7 @@ private fun ConversationsPanel(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "ไม่มีข้อความในบทสนทนานี้",
+                        text = tr("conv.emptyMsgs"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
                         textAlign = TextAlign.Center,
                     )
@@ -504,7 +510,7 @@ private fun ConversationsPanel(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "ลบ",
+                        text = tr("delete"),
                         style = TextStyle(
                             fontFamily = SystemSans,
                             fontWeight = FontWeight.SemiBold,
@@ -514,7 +520,7 @@ private fun ConversationsPanel(
                     )
                 }
                 WebButton(
-                    label = "คุยต่อ",
+                    label = tr("conv.continue"),
                     modifier = Modifier.weight(0.6f),
                     primary = true,
                     onClick = onContinue,
@@ -529,7 +535,7 @@ private fun ConversationsPanel(
                 containerColor = Color(0xFFF9F7FA),
                 title = {
                     Text(
-                        text = "ลบบทสนทนานี้?",
+                        text = tr("conv.deleteTitle"),
                         style = TextStyle(
                             fontFamily = SystemSans,
                             fontWeight = FontWeight.SemiBold,
@@ -540,7 +546,7 @@ private fun ConversationsPanel(
                 },
                 text = {
                     Text(
-                        text = "ข้อความทั้งหมดในบทสนทนานี้จะถูกลบถาวร ไม่สามารถกู้คืนได้",
+                        text = tr("conv.deleteBody"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
                     )
                 },
@@ -551,12 +557,12 @@ private fun ConversationsPanel(
                             onDeletePreview()
                         }
                     ) {
-                        Text("ลบ", color = DangerInk)
+                        Text(tr("delete"), color = DangerInk)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDeletePreview = false }) {
-                        Text("ยกเลิก", color = InkSoft)
+                        Text(tr("cancel"), color = InkSoft)
                     }
                 },
             )
@@ -576,7 +582,7 @@ private fun ConversationsPanel(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PanelHeader(
             eyebrow = "Vivian / Conversations",
-            title = "Conversations",
+            title = tr("title.conversations"),
             onBack = onBack,
             onClose = onClose,
         )
@@ -597,7 +603,7 @@ private fun ConversationsPanel(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = "Search conversations",
+                    placeholder = tr("conv.searchPh"),
                     singleLine = true,
                     minHeight = 38.dp,
                     chrome = false,
@@ -609,12 +615,10 @@ private fun ConversationsPanel(
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (state.loadingConversations) {
-                        "กำลังโหลดบทสนทนา…"
-                    } else if (state.conversations.isEmpty()) {
-                        "No conversations yet — start chatting with Vivian."
-                    } else {
-                        "No conversations match your search."
+                    text = when {
+                        state.loadingConversations -> tr("conv.loadingList")
+                        state.conversations.isEmpty() -> tr("conv.noConvs")
+                        else -> tr("conv.noMatch")
                     },
                     style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
                     textAlign = TextAlign.Center,
@@ -657,7 +661,7 @@ private fun ConversationsPanel(
         }
 
         Box(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 8.dp)) {
-            WebButton("แชทใหม่", modifier = Modifier.fillMaxWidth(), primary = true, onClick = onNew)
+            WebButton(tr("menu.newChat"), modifier = Modifier.fillMaxWidth(), primary = true, onClick = onNew)
         }
     }
 }
@@ -704,7 +708,7 @@ private fun ConversationRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
             Text(
-                text = conversation.title.ifBlank { "บทสนทนา" },
+                text = conversation.title.ifBlank { tr("conv.untitled") },
                 style = TextStyle(
                     fontFamily = SystemSans,
                     fontWeight = FontWeight.SemiBold,
@@ -715,7 +719,7 @@ private fun ConversationRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "แตะเพื่อดูประวัติ",
+                text = tr("conv.tapToView"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -754,7 +758,7 @@ private fun ConversationRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "ลบบทสนทนา",
+                contentDescription = tr("delete"),
                 tint = Color(0xFFA394B3),
                 modifier = Modifier.size(15.dp),
             )
@@ -814,7 +818,7 @@ private fun HistoryMessageBubble(message: ChatMessage) {
                     .padding(horizontal = 13.dp, vertical = 10.dp),
             ) {
                 Text(
-                    text = if (isUser) "You" else "Vivian",
+                    text = if (isUser) tr("chat.bubbleYou") else "Vivian",
                     style = TextStyle(
                         fontFamily = SystemSans,
                         fontWeight = FontWeight.Bold,

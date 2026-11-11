@@ -85,7 +85,7 @@ class Live2dStore(context: Context) {
             }
         }
         val manifest = manifestFile
-            ?: throw Exception("ไม่พบไฟล์ .model3.json ในแพ็กนี้")
+            ?: throw Exception("No .model3.json found in this pack")
         val info = parseModel3(manifest)
         val expressionNames = info.first.ifEmpty {
             expressionNamesFromFiles(files)
@@ -188,7 +188,7 @@ class Live2dStore(context: Context) {
                 stream.closeEntry()
             }
         }
-        if (manifests.isEmpty()) throw Exception("ไม่พบไฟล์ .model3.json ในแพ็กนี้")
+        if (manifests.isEmpty()) throw Exception("No .model3.json found in this pack")
         // The pack display name comes from the folder containing the primary
         // manifest (e.g. `Narielle/Narielle.model3.json` -> `Narielle`).
         val folder = manifests.first().path.substringBeforeLast('/')
@@ -202,13 +202,13 @@ class Live2dStore(context: Context) {
     @Throws(Exception::class)
     private fun validateModel3Json(text: String) {
         val root = JSONObject(text)
-        if (root.optInt("Version", -1) != 3) throw Exception("รองรับเฉพาะ Cubism model3.json เวอร์ชัน 3")
+        if (root.optInt("Version", -1) != 3) throw Exception("Only Cubism model3.json version 3 is supported")
         val references = root.optJSONObject("FileReferences")
-            ?: throw Exception("แพ็กโมเดลนี้ไม่ถูกต้อง (ขาด FileReferences)")
+            ?: throw Exception("Invalid model pack (missing FileReferences)")
         val moc = references.optString("Moc")
-        if (!moc.endsWith(".moc3", ignoreCase = true)) throw Exception("แพ็กโมเดลนี้ไม่ถูกต้อง (Moc ไม่ใช่ .moc3)")
+        if (!moc.endsWith(".moc3", ignoreCase = true)) throw Exception("Invalid model pack (Moc is not a .moc3)")
         val textures = references.optJSONArray("Textures") ?: JSONArray()
-        if (textures.length() == 0) throw Exception("แพ็กโมเดลนี้ไม่มีไฟล์ texture")
+        if (textures.length() == 0) throw Exception("This model pack has no texture files")
     }
 
     fun delete(packId: String) {        packDir(packId).deleteRecursively()
@@ -240,12 +240,12 @@ class Live2dStore(context: Context) {
     private fun parseModel3(file: File): Pair<List<String>, List<String>> {
         val root = JSONObject(file.readText())
         val references = root.optJSONObject("FileReferences")
-            ?: throw Exception("แพ็กโมเดลนี้ไม่ถูกต้อง (ขาด FileReferences)")
-        if (root.optInt("Version", -1) != 3) throw Exception("รองรับเฉพาะ Cubism model3.json เวอร์ชัน 3")
+            ?: throw Exception("Invalid model pack (missing FileReferences)")
+        if (root.optInt("Version", -1) != 3) throw Exception("Only Cubism model3.json version 3 is supported")
         val moc = references.optString("Moc")
-        if (!moc.endsWith(".moc3", ignoreCase = true)) throw Exception("แพ็กโมเดลนี้ไม่ถูกต้อง (Moc ไม่ใช่ .moc3)")
+        if (!moc.endsWith(".moc3", ignoreCase = true)) throw Exception("Invalid model pack (Moc is not a .moc3)")
         val textures = references.optJSONArray("Textures") ?: JSONArray()
-        if (textures.length() == 0) throw Exception("แพ็กโมเดลนี้ไม่มีไฟล์ texture")
+        if (textures.length() == 0) throw Exception("This model pack has no texture files")
 
         val expressions = mutableListOf<String>()
         val expressionArray = references.optJSONArray("Expressions") ?: JSONArray()

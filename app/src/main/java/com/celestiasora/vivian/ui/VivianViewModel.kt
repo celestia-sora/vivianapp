@@ -40,6 +40,12 @@ import java.time.Instant
 import java.util.UUID
 import java.io.File
 
+/** One entry of the status board: `checking`, `ok` or `down` plus a hint line. */
+data class CloudService(
+    val status: String = "checking",
+    val detail: String? = null,
+)
+
 data class AppState(
     val booting: Boolean = true,
     val token: String? = null,
@@ -50,6 +56,10 @@ data class AppState(
     val muted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val screen: Screen = Screen.CHAT,
+    // Live status-board probes (Vercel API, Supabase data layer, Cloudflare auth).
+    val vercelStatus: CloudService = CloudService(),
+    val supabaseStatus: CloudService = CloudService(),
+    val cloudflareStatus: CloudService = CloudService(),
     val conversations: List<ConversationSummary> = emptyList(),
     val cloudIds: Set<String> = emptySet(),
     val conversationId: String = "",
@@ -235,7 +245,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.signingIn) return
         val cleanEmail = email.trim()
         if (cleanEmail.isBlank() || password.isBlank()) {
-            _state.update { it.copy(authError = "กรอกอีเมลและรหัสผ่านก่อนนะคะ") }
+            _state.update { it.copy(authError = tr("toast.enterEmailPassword")) }
             return
         }
         _state.update { it.copy(signingIn = true, authError = null) }
@@ -270,7 +280,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.signingIn) return
         val cleanEmail = email.trim()
         if (cleanEmail.isBlank() || password.length < 8) {
-            _state.update { it.copy(authError = "กรอกอีเมล และรหัสผ่านอย่างน้อย 8 ตัวอักษร") }
+            _state.update { it.copy(authError = tr("toast.enterEmailPassword8")) }
             return
         }
         _state.update { it.copy(signingIn = true, authError = null) }
@@ -287,7 +297,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun useToken(raw: String) {
         val token = raw.trim().removePrefix("Bearer ").trim()
         if (token.isBlank()) {
-            _state.update { it.copy(authError = "วางโทเคนก่อนนะคะ") }
+            _state.update { it.copy(authError = tr("toast.pasteToken")) }
             return
         }
         tokens.save(token)
@@ -339,9 +349,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     signingIn = false,
                     authError = when (error) {
-                        "oauth_failed" -> "เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองอีกครั้ง หรือใช้อีเมลและรหัสผ่าน"
-                        "auth_unavailable" -> "บริการเข้าสู่ระบบไม่พร้อมใช้งานชั่วคราว ลองอีกครั้งภายหลัง"
-                        else -> "เข้าสู่ระบบด้วย Google ไม่สำเร็จ ($error)"
+                        "oauth_failed" -> tr("toast.googleFailed")
+                        "auth_unavailable" -> tr("toast.serviceDown")
+                        else -> trf("toast.googleFailedCode", error)
                     },
                 )
             }
@@ -413,7 +423,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
         val conversationId = current.conversationId.ifBlank { UUID.randomUUID().toString() }
         val create = conversationId !in current.cloudIds
-        val titleSource = if (text.isBlank()) "รูปภาพ" else text
+        val titleSource = if (text.isBlank()) tr("chat.imageWord") else text
         val title = current.conversationTitle.ifBlank {
             titleSource.replace('\n', ' ').trim().take(60).ifBlank { "Daily Talk" }
         }
@@ -422,7 +432,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         val userMessage = ChatMessage(
             id = userMessageId,
             role = "user",
-            text = text.ifBlank { "ส่งรูปภาพ" },
+            text = text.ifBlank { tr("chat.imageSent") },
             timestamp = Instant.now().toString(),
             hasImage = attachment != null,
         )
@@ -499,7 +509,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                             .map { if (it.id == userMessageId) it.copy(failed = true) else it },
                         sending = false,
                         errorBanner = readable(error),
-                        lastFailedText = text.ifBlank { "ส่งรูปภาพ" },
+                        lastFailedText = text.ifBlank { tr("chat.imageSent") },
                     )
                 }
                 persist()
@@ -512,7 +522,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 messages = it.messages.filterNot { message -> message.failed },
-                input = text.takeIf { value -> value != "ส่งรูปภาพ" } ?: "",
+                input = text.takeIf { value -> value != tr("chat.imageSent") } ?: "",
                 errorBanner = null,
                 lastFailedText = null,
             )
@@ -528,7 +538,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 ImageTools.prepareChatImage(getApplication(), uri)
             }
             if (prepared == null) {
-                _state.update { it.copy(toast = "เปิดรูปนี้ไม่ได้ ลองรูปอื่นนะคะ") }
+                _state.update { it.copy(toast = tr("toast.openImage")) }
             } else {
                 _state.update { it.copy(attachment = Attachment(prepared.dataUrl, prepared.preview)) }
             }
@@ -544,7 +554,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         if (current.recording || current.transcribing || current.sending) return false
         stopSpeaking()
         if (!recorder.start()) {
-            _state.update { it.copy(toast = "เปิดไมโครโฟนไม่ได้ ตรวจสอบสิทธิ์การใช้งาน") }
+            _state.update { it.copy(toast = tr("toast.micDenied")) }
             return false
         }
         _state.update { it.copy(recording = true, recordSeconds = 0, errorBanner = null) }
@@ -569,7 +579,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val file = recorder.stop()
             if (file == null) {
-                _state.update { it.copy(transcribing = false, toast = "ไม่ได้ยินเสียงเลย ลองอีกครั้งนะคะ") }
+                _state.update { it.copy(transcribing = false, toast = tr("toast.silence")) }
                 return@launch
             }
             try {
@@ -577,7 +587,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     api.speechToText(file, _state.value.language)
                 }
                 if (text.isBlank()) {
-                    _state.update { it.copy(toast = "ไม่ได้ยินเสียงชัด ๆ ลองอีกครั้งนะคะ") }
+                    _state.update { it.copy(toast = tr("toast.unclear")) }
                 } else {
                     _state.update { state ->
                         state.copy(input = if (state.input.isBlank()) text else "${state.input} $text")
@@ -738,7 +748,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         conversations = it.conversations.filterNot { conversation -> conversation.id == id },
                         cloudIds = it.cloudIds - id,
-                        toast = "ลบบทสนทนาแล้ว",
+                        toast = tr("toast.deletedConv"),
                     )
                 }
                 if (wasActive) startNewConversationInternal()
@@ -756,7 +766,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 previewConversationId = id,
-                previewConversationTitle = summary?.title ?: "บทสนทนา",
+                previewConversationTitle = summary?.title ?: tr("conv.untitled"),
                 previewMessages = emptyList(),
                 loadingPreview = true,
             )
@@ -852,7 +862,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         memorySummary = summary,
                         generatingSummary = false,
-                        toast = "สรุปความจำเรียบร้อยแล้ว",
+                        toast = tr("toast.summaryDone"),
                     )
                 }
             } catch (error: Exception) {
@@ -874,7 +884,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         memorySummary = saved,
                         savingSummary = false,
-                        toast = "บันทึกสรุปความจำแล้ว",
+                        toast = tr("toast.summarySaved"),
                     )
                 }
             } catch (error: Exception) {
@@ -889,7 +899,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun saveMemory(id: Int?, text: String, category: String, importance: Int) {
         val clean = text.trim()
         if (clean.isBlank()) {
-            _state.update { it.copy(toast = "พิมพ์ความทรงจำก่อนนะคะ") }
+            _state.update { it.copy(toast = tr("toast.writeMemory")) }
             return
         }
         viewModelScope.launch {
@@ -901,7 +911,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { state ->
                         val next = (listOf(saved) + state.memories.filterNot { it.id == saved.id })
                             .sortedWith(compareByDescending<MemoryItem> { it.importance })
-                        state.copy(memories = next, toast = "บันทึกความทรงจำแล้ว")
+                        state.copy(memories = next, toast = tr("toast.memorySaved"))
                     }
                 }
             } catch (error: Exception) {
@@ -919,7 +929,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         memories = it.memories.filterNot { memory -> memory.id == id },
-                        toast = "ลบความทรงจำแล้ว",
+                        toast = tr("toast.memoryDeleted"),
                     )
                 }
             } catch (error: Exception) {
@@ -964,7 +974,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(activeSceneId = id) }
                 settings.activeSceneId = id
                 loadBackgroundFor(id)
-                _state.update { it.copy(toast = if (id == null) "ปิดฉากแล้ว" else "เปลี่ยนฉากแล้ว") }
+                _state.update { it.copy(toast = if (id == null) tr("toast.sceneOff") else tr("toast.sceneChanged")) }
             } catch (error: Exception) {
                 if (!signOutIfAuth(error)) {
                     _state.update { it.copy(toast = readable(error)) }
@@ -982,18 +992,18 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun addSceneFromUrl(label: String, url: String) {
         val clean = label.trim()
         if (clean.isBlank() || clean.length > 50) {
-            _state.update { it.copy(toast = "ตั้งชื่อฉาก 1-50 ตัวอักษรก่อนนะคะ") }
+            _state.update { it.copy(toast = tr("toast.sceneName")) }
             return
         }
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
-            _state.update { it.copy(toast = "ใส่ลิงก์รูปภาพที่ขึ้นต้นด้วย http(s)") }
+            _state.update { it.copy(toast = tr("toast.sceneUrl")) }
             return
         }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { api.addSceneFromUrl(clean, url) }
                 refreshScenesInternal()
-                _state.update { it.copy(toast = "เพิ่มฉากแล้ว") }
+                _state.update { it.copy(toast = tr("toast.sceneAdded")) }
             } catch (error: Exception) {
                 if (!signOutIfAuth(error)) {
                     _state.update { it.copy(toast = readable(error)) }
@@ -1005,7 +1015,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun uploadScene(label: String, uri: Uri) {
         val clean = label.trim()
         if (clean.isBlank() || clean.length > 50) {
-            _state.update { it.copy(toast = "ตั้งชื่อฉาก 1-50 ตัวอักษรก่อนนะคะ") }
+            _state.update { it.copy(toast = tr("toast.sceneName")) }
             return
         }
         viewModelScope.launch {
@@ -1013,7 +1023,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 ImageTools.readForUpload(getApplication(), uri)
             }
             if (upload == null) {
-                _state.update { it.copy(toast = "อ่านรูปไม่ได้ หรือไฟล์ใหญ่เกิน 8 MB") }
+                _state.update { it.copy(toast = tr("toast.sceneReadFail")) }
                 return@launch
             }
             try {
@@ -1021,7 +1031,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     api.uploadScene(clean, upload.first, upload.second, upload.third)
                 }
                 refreshScenesInternal()
-                _state.update { it.copy(toast = "เพิ่มฉากแล้ว") }
+                _state.update { it.copy(toast = tr("toast.sceneAdded")) }
             } catch (error: Exception) {
                 if (!signOutIfAuth(error)) {
                     _state.update { it.copy(toast = readable(error)) }
@@ -1041,7 +1051,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 withContext(Dispatchers.IO) { api.deleteScene(id) }
                 _state.update {
-                    it.copy(scenes = it.scenes.filterNot { scene -> scene.id == id }, toast = "ลบฉากแล้ว")
+                    it.copy(scenes = it.scenes.filterNot { scene -> scene.id == id }, toast = tr("toast.sceneDeleted"))
                 }
             } catch (error: Exception) {
                 if (!signOutIfAuth(error)) {
@@ -1056,7 +1066,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     /** "Reload model" — refresh panel data on the next chat frame. */
     fun reloadModel() {
         refreshModels()
-        _state.update { it.copy(toast = "โหลดโมเดลใหม่แล้ว") }
+        _state.update { it.copy(toast = tr("toast.modelReloaded")) }
     }
 
     /** "Reset position & zoom" — asks the stage to re-fit. */
@@ -1064,7 +1074,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 stageResetKey = it.stageResetKey + 1,
-                toast = "รีเซ็ตตำแหน่งและซูมแล้ว",
+                toast = tr("toast.posReset"),
             )
         }
     }
@@ -1126,9 +1136,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) {
                     app.contentResolver.openInputStream(uri)?.use { input ->
                         zip.outputStream().use { output -> input.copyTo(output) }
-                    } ?: throw ApiException(0, "เปิดไฟล์ไม่สำเร็จ")
+                    } ?: throw ApiException(0, tr("toast.openZip"))
                     if (zip.length() < 1 || zip.length() > 0x20000000L) {
-                        throw ApiException(502, "ไฟล์ต้องเป็น .zip ขนาดไม่เกิน 512 MB")
+                        throw ApiException(502, tr("toast.zipTooBig"))
                     }
                 }
                 val manifests = withContext(Dispatchers.IO) { live2d.collectManifests(zip) }
@@ -1148,7 +1158,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         syncedModelPacks = live2d.syncedPacks(),
-                        toast = "อัปโหลดและซิงก์โมเดล \"$packName\" แล้ว",
+                        toast = trf("toast.uploadSynced", packName),
                     )
                 }
                 refreshModels()
@@ -1178,7 +1188,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         syncedModelPacks = live2d.syncedPacks(),
-                        toast = "ซิงก์โมเดล \"${pack.name}\" แล้ว",
+                        toast = trf("toast.modelSynced", pack.name),
                     )
                 }
             } catch (error: Exception) {
@@ -1197,7 +1207,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 withContext(Dispatchers.IO) { api.setModelPreference(modelId) }
                 settings.activeModelId = modelId
-                _state.update { it.copy(activeModelId = modelId, toast = "เลือกโมเดลแล้ว") }
+                _state.update { it.copy(activeModelId = modelId, toast = tr("toast.modelSelected")) }
             } catch (error: Exception) {
                 if (!signOutIfAuth(error)) {
                     _state.update { it.copy(toast = readable(error)) }
@@ -1206,7 +1216,48 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteModelPack(packId: String) {
+    /**
+     * Unload the active model — clears the local preference (the server write
+     * is best-effort) so the stage falls back to the orb. Useful when a pack
+     * loads badly and the user wants to swap models.
+     */
+    fun unloadModel() {
+        if (_state.value.activeModelId == null) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { api.setModelPreference("") } }
+            settings.activeModelId = null
+            _state.update { it.copy(activeModelId = null, toast = tr("toast.modelUnloaded")) }
+        }
+    }
+
+    /**
+     * Remove the local copy of a pack from this device only — the cloud pack
+     * stays untouched so it can be downloaded again.
+     */
+    fun deleteModelFromDevice(packId: String) {
+        if (_state.value.syncedModelPacks[packId] == null) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { live2d.delete(packId) }
+            val activeRemoved = _state.value.activeModelId?.startsWith("$packId:") == true
+            if (activeRemoved) {
+                withContext(Dispatchers.IO) { runCatching { api.setModelPreference("") } }
+                settings.activeModelId = null
+            }
+            _state.update {
+                it.copy(
+                    syncedModelPacks = it.syncedModelPacks - packId,
+                    activeModelId = if (activeRemoved) null else it.activeModelId,
+                    toast = tr("toast.modelDeviceDeleted"),
+                )
+            }
+        }
+    }
+
+    /**
+     * Remove the pack from the cloud account only — files already on this
+     * device stay, so the stage can keep running from the local copy.
+     */
+    fun deleteModelFromCloud(packId: String) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { api.deleteModel(packId) }
@@ -1216,17 +1267,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             }
-            withContext(Dispatchers.IO) { live2d.delete(packId) }
-            val activeRemoved = _state.value.activeModelId?.startsWith("$packId:") == true
             _state.update {
                 it.copy(
                     models = it.models.filterNot { pack -> pack.id == packId },
-                    syncedModelPacks = it.syncedModelPacks - packId,
-                    activeModelId = if (activeRemoved) null else it.activeModelId,
-                    toast = "ลบแพ็กโมเดลแล้ว",
+                    toast = tr("toast.modelCloudDeleted"),
                 )
             }
-            if (activeRemoved) settings.activeModelId = null
         }
     }
 
@@ -1338,6 +1384,54 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(muted = muted) }
     }
 
+    // ---------------------------------------------------------------- status
+
+    /**
+     * Re-probes the three cloud services for the Status panel: the Vercel API
+     * (and its bearer session), the Supabase-backed data reads, and vivianAuth
+     * on Cloudflare. Any answered HTTP response means "reachable".
+     */
+    fun checkCloudStatus() {
+        if (_state.value.token == null) return
+        _state.update {
+            it.copy(
+                vercelStatus = CloudService("checking"),
+                supabaseStatus = CloudService("checking"),
+                cloudflareStatus = CloudService("checking"),
+            )
+        }
+        viewModelScope.launch {
+            coroutineScope {
+                launch {
+                    val result = probeService { api.probeApi() }
+                    // The Vercel probe runs with the stored bearer token, so a
+                    // 2xx response also proves the token session is alive.
+                    val marked = if (result.status == "ok") result.copy(detail = tr("status.tokenOk")) else result
+                    _state.update { it.copy(vercelStatus = marked) }
+                }
+                launch {
+                    val result = probeService { api.probeSupabase() }
+                    _state.update { it.copy(supabaseStatus = result) }
+                }
+                launch {
+                    val result = probeService { api.probeCloudflare() }
+                    _state.update { it.copy(cloudflareStatus = result) }
+                }
+            }
+        }
+    }
+
+    private suspend fun probeService(probe: () -> Int): CloudService = try {
+        val code = withContext(Dispatchers.IO) { probe() }
+        when (code) {
+            in 200..299 -> CloudService("ok", tr("status.connected"))
+            401, 403 -> CloudService("down", formatFor(uiLangFor(_state.value.language), "status.http", code))
+            else -> CloudService("ok", formatFor(uiLangFor(_state.value.language), "status.http", code))
+        }
+    } catch (_: Exception) {
+        CloudService("down", tr("status.offline"))
+    }
+
     fun setTheme(mode: ThemeMode) {
         settings.themeMode = mode.name
         _state.update { it.copy(themeMode = mode) }
@@ -1345,7 +1439,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveInstructions(text: String) {
         if (text.length > MAX_INSTRUCTIONS) {
-            _state.update { it.copy(toast = "เขียนได้ไม่เกิน $MAX_INSTRUCTIONS ตัวอักษร") }
+            _state.update { it.copy(toast = trf("toast.instructionsTooLong", MAX_INSTRUCTIONS)) }
             return
         }
         viewModelScope.launch {
@@ -1355,7 +1449,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { api.setCustomInstructions(clean) }
                 settings.cachedInstructions = clean
                 _state.update {
-                    it.copy(customInstructions = clean, savingInstructions = false, toast = "บันทึกคำสั่งแล้ว")
+                    it.copy(customInstructions = clean, savingInstructions = false, toast = tr("toast.instructionsSaved"))
                 }
             } catch (error: Exception) {
                 _state.update { it.copy(savingInstructions = false) }
@@ -1369,7 +1463,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun setBaseUrl(raw: String) {
         val normalized = SettingsStore.normalizeBaseUrl(raw)
         if (normalized == _state.value.baseUrl) {
-            _state.update { it.copy(toast = "ใช้ที่อยู่นี้อยู่แล้ว") }
+            _state.update { it.copy(toast = tr("toast.sameAddress")) }
             return
         }
         settings.baseUrl = normalized
@@ -1384,7 +1478,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 conversations = emptyList(),
                 cloudIds = emptySet(),
                 errorBanner = null,
-                toast = "เปลี่ยนเซิร์ฟเวอร์แล้ว",
+                toast = tr("toast.serverChanged"),
             )
         }
         _background.value = null
@@ -1415,7 +1509,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                         conversationId = "",
                         conversationTitle = "",
                         messages = emptyList(),
-                        toast = "รีเซ็ต Vivian แล้ว",
+                        toast = tr("toast.resetDone"),
                     )
                 }
                 startNewConversationInternal()
@@ -1460,14 +1554,20 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         id: String,
         title: String,
     ): List<ConversationSummary> {
-        val entry = ConversationSummary(id, title.ifBlank { "บทสนทนา" }, System.currentTimeMillis())
+        val entry = ConversationSummary(id, title.ifBlank { tr("conv.untitled") }, System.currentTimeMillis())
         return (listOf(entry) + conversations.filterNot { it.id == id }).take(80)
     }
 
 
+    /** Interface strings for the current app language (non-composable). */
+    private fun tr(key: String): String = stringFor(uiLangFor(_state.value.language), key)
+
+    private fun trf(key: String, vararg args: Any): String =
+        formatFor(uiLangFor(_state.value.language), key, *args)
+
     private fun readable(error: Throwable): String = when (error) {
         is ApiException -> error.message
-        else -> "เกิดข้อผิดพลาด ลองอีกครั้งนะคะ"
+        else -> tr("toast.genericError")
     }
 
     /**

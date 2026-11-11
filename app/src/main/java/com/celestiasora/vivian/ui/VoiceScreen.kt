@@ -56,7 +56,7 @@ fun VoiceScreen(
     Column(Modifier.fillMaxSize()) {
         PanelHeader(
             eyebrow = "Vivian / Voice",
-            title = "Voice",
+            title = tr("title.voice"),
             onBack = onBack,
             onClose = onClose,
         )
@@ -69,15 +69,15 @@ fun VoiceScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "readaloud") {
-                Section("เสียงของ Vivian") {
+                Section(tr("voice.vivianVoice")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "อ่านข้อความออกเสียง",
+                                text = tr("voice.readAloud"),
                                 style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
                             )
                             Text(
-                                text = "ปิดไว้ได้ถ้าอยากคุยเงียบ ๆ",
+                                text = tr("voice.readAloudHint"),
                                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                             )
                         }
@@ -97,9 +97,9 @@ fun VoiceScreen(
                 }
             }
             item(key = "language") {
-                Section("ภาษาพูดและคำตอบ") {
+                Section(tr("voice.langSection")) {
                     Text(
-                        text = "เลือกภาษาที่ Vivian ใช้ตอบและอ่านออกเสียง",
+                        text = tr("voice.langHint"),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                     )
                     Spacer(Modifier.height(11.dp))

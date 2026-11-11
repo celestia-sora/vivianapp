@@ -89,8 +89,6 @@ fun MemoryScreen(
             contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 15.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "companion") { BondPanel(state) }
-
             item(key = "summary") {
                 SummaryPanel(
                     state = state,
@@ -101,11 +99,11 @@ fun MemoryScreen(
 
             item(key = "label") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("สิ่งที่ Vivian จดจำ")
+                    SectionLabel(tr("memory.remembered"))
                     Spacer(Modifier.weight(1f))
-                    PanelRoundButton(Icons.Rounded.Refresh, "โหลดใหม่", onRefresh)
+                    PanelRoundButton(Icons.Rounded.Refresh, tr("memory.reload"), onRefresh)
                     Spacer(Modifier.width(6.dp))
-                    PanelRoundButton(Icons.Rounded.Add, "เพิ่มความทรงจำ") { creating = true }
+                    PanelRoundButton(Icons.Rounded.Add, tr("memory.add")) { creating = true }
                 }
             }
 
@@ -129,7 +127,7 @@ fun MemoryScreen(
             if (!state.loadingMemories && state.memories.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        text = "ยังไม่มีอะไรที่ Vivian สังเกตเห็นเลย",
+                        text = tr("memory.empty"),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 15.dp),
@@ -229,7 +227,7 @@ private fun SummaryPanel(
             }
             Spacer(Modifier.weight(1f))
             if (!state.memorySummary.isNullOrBlank()) {
-                PanelRoundButton(Icons.Rounded.Edit, "แก้ไขสรุป", onEdit)
+                PanelRoundButton(Icons.Rounded.Edit, tr("memory.editSummary"), onEdit)
                 Spacer(Modifier.width(6.dp))
             }
             if (state.generatingSummary) {
@@ -241,7 +239,7 @@ private fun SummaryPanel(
             } else {
                 PanelRoundButton(
                     icon = Icons.Rounded.Refresh,
-                    description = if (state.memorySummary.isNullOrBlank()) "สร้างสรุป" else "สรุปใหม่",
+                    description = if (state.memorySummary.isNullOrBlank()) tr("memory.makeSummary") else tr("memory.remakeSummary"),
                     onClick = onGenerate,
                 )
             }
@@ -256,7 +254,7 @@ private fun SummaryPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "กำลังสรุปความจำด้วย GPT-OSS-20B...",
+                    text = tr("memory.generating"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
                 )
             }
@@ -278,7 +276,7 @@ private fun SummaryPanel(
             )
         } else {
             Text(
-                text = "ยังไม่มีสรุปภาพรวมความจำ แตะปุ่มรีเฟรชด้านบนเพื่อสร้างสรุป",
+                text = tr("memory.noSummary"),
                 modifier = Modifier.padding(vertical = 4.dp),
                 style = TextStyle(
                     fontFamily = SystemSans,
@@ -306,7 +304,7 @@ private fun EditSummaryDialog(
         containerColor = Color(0xFFF9F7FA),
         title = {
             Text(
-                text = "แก้ไขสรุปความจำ",
+                text = tr("memory.editSummaryTitle"),
                 style = TextStyle(
                     fontFamily = SystemSans,
                     fontWeight = FontWeight.SemiBold,
@@ -321,7 +319,7 @@ private fun EditSummaryDialog(
                     value = text,
                     onValueChange = { if (it.length <= 2000) text = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "สรุปภาพรวมสิ่งที่ Vivian จดจำเกี่ยวกับคุณ...",
+                    placeholder = tr("memory.summaryPh"),
                     singleLine = false,
                     minHeight = 140.dp,
                 )
@@ -342,95 +340,16 @@ private fun EditSummaryDialog(
                 if (saving) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Accent)
                 } else {
-                    Text("บันทึก", color = InkMuted)
+                    Text(tr("save"), color = InkMuted)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !saving) {
-                Text("ยกเลิก", color = InkSoft)
+                Text(tr("cancel"), color = InkSoft)
             }
         },
     )
-}
-
-/** `.bond-panel`: mood word plus the three relationship meters. */
-@Composable
-private fun BondPanel(state: AppState) {
-    val companion = state.companion
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x80FFFFFF))
-            .border(1.dp, BorderInkSoft, RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        BondLine("Mood", moodLabel(companion?.mood ?: "calm"))
-        BondMeter("Affinity", companion?.affinity ?: 22, Accent)
-        BondMeter("Trust", companion?.trust ?: 18, Color(0xFFC084B0))
-        BondMeter("Familiarity", companion?.familiarity ?: 8, Color(0xFF9C86C4))
-    }
-}
-
-@Composable
-private fun BondLine(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
-        )
-        Text(
-            text = value,
-            style = TextStyle(
-                fontFamily = SystemSans,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                color = InkMuted,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun BondMeter(label: String, value: Int, color: Color) {
-    val clamped = value.coerceIn(0, 100)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            modifier = Modifier.width(76.dp),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
-        )
-        Box(
-            Modifier
-                .weight(1f)
-                .height(5.dp)
-                .clip(CircleShape)
-                .background(Color(0x14241329))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth((clamped / 100f).coerceAtLeast(0.02f))
-                    .height(5.dp)
-                    .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.65f), color)))
-            )
-        }
-        Text(
-            text = clamped.toString(),
-            modifier = Modifier
-                .width(34.dp)
-                .padding(start = 8.dp),
-            style = TextStyle(
-                fontFamily = SystemSans,
-                fontSize = 12.sp,
-                color = InkMuted,
-                textAlign = TextAlign.End,
-            ),
-        )
-    }
 }
 
 @Composable
@@ -515,7 +434,7 @@ private fun MemoryRow(memory: MemoryItem, onEdit: () -> Unit, onDelete: () -> Un
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "แก้ไข",
+                text = tr("edit"),
                 style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
             )
         }
@@ -528,7 +447,7 @@ private fun MemoryRow(memory: MemoryItem, onEdit: () -> Unit, onDelete: () -> Un
         ) {
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "ลบ",
+                contentDescription = tr("delete"),
                 tint = Color(0xFFA394B3),
                 modifier = Modifier.size(15.dp),
             )
@@ -553,7 +472,7 @@ private fun MemoryDialog(
         containerColor = Color(0xFFF9F7FA),
         title = {
             Text(
-                text = if (existing == null) "เพิ่มความทรงจำ" else "แก้ไขความทรงจำ",
+                text = if (existing == null) tr("memory.add") else tr("memory.editTitle"),
                 style = TextStyle(
                     fontFamily = SystemSans,
                     fontWeight = FontWeight.SemiBold,
@@ -568,7 +487,7 @@ private fun MemoryDialog(
                     value = text,
                     onValueChange = { if (it.length <= 500) text = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = "เช่น ชอบชาเย็นหวานน้อย",
+                    placeholder = tr("memory.placeholder"),
                     singleLine = false,
                     minHeight = 96.dp,
                 )
@@ -581,7 +500,7 @@ private fun MemoryDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "หมวดหมู่",
+                    text = tr("memory.category"),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                 )
                 Spacer(Modifier.height(7.dp))
@@ -599,7 +518,7 @@ private fun MemoryDialog(
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "ความสำคัญ",
+                        text = tr("memory.importance"),
                         modifier = Modifier.weight(1f),
                         style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                     )
@@ -633,12 +552,12 @@ private fun MemoryDialog(
                 onClick = { onSave(existing?.id, text.trim(), category, importance) },
                 enabled = text.isNotBlank(),
             ) {
-                Text("บันทึก", color = InkMuted)
+                Text(tr("save"), color = InkMuted)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("ยกเลิก", color = InkSoft)
+                Text(tr("cancel"), color = InkSoft)
             }
         },
     )
