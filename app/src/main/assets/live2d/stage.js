@@ -100,9 +100,26 @@ window.addEventListener('DOMContentLoaded', function () {
   // alone, so this runs after the model update loop with the lowest
   // priority: values persist into the next rendered frame.
   let tickerBound = false;
+  let mouthTarget = 0;
+  let mouthCurrent = 0;
+  function animateMouth(delta) {
+    if (!model) return;
+    const core = model.internalModel && model.internalModel.coreModel;
+    if (!core) return;
+    const frameSeconds = (delta || 1) / 60;
+    const attack = 1 - Math.exp(-frameSeconds / 0.045);
+    const release = 1 - Math.exp(-frameSeconds / 0.11);
+    mouthCurrent += (mouthTarget - mouthCurrent) * (mouthTarget > mouthCurrent ? attack : release);
+    const open = Math.min(0.9, Math.pow(Math.max(0, mouthCurrent), 0.72) * 0.95);
+    try {
+      core.setParameterValueById('ParamMouthOpenY', open);
+      try { core.setParameterValueById('ParamMouthForm', (open - 0.5) * 0.18); } catch (_error) {}
+    } catch (_error) {}
+  }
   function bindTicker() {
     if (tickerBound) return;
     PIXI.Ticker.shared.add(applyParams, undefined, PIXI.UPDATE_PRIORITY.UTILITY);
+    PIXI.Ticker.shared.add(animateMouth, undefined, PIXI.UPDATE_PRIORITY.UTILITY - 1);
     tickerBound = true;
   }
 
@@ -488,6 +505,7 @@ window.addEventListener('DOMContentLoaded', function () {
 
   window.stage = {
     load: load,
+    setMouthLevel: function (value) { mouthTarget = Math.max(0, Math.min(1, Number(value) || 0)); },
     setExpressions: async function (jsonNames) {
       await setExpressions(JSON.parse(jsonNames));
     },

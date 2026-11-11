@@ -159,6 +159,10 @@ class VivianApi(
             .put("character", "Miss")
         if (customInstructions.isNotBlank()) body.put("customInstructions", customInstructions)
         if (imageDataUrl != null) body.put("image", imageDataUrl)
+        android.util.Log.i(
+            "VivianChat",
+            "POST /api/chat imageAttached=${imageDataUrl != null} imageChars=${imageDataUrl?.length ?: 0}",
+        )
 
         val response = retrying {
             execute(

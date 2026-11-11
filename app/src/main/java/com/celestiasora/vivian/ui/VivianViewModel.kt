@@ -73,6 +73,7 @@ data class AppState(
     val audioLevel: Float = 0f,
     val transcribing: Boolean = false,
     val speaking: Boolean = false,
+    val ttsAmplitude: Float = 0f,
     val loadingConversations: Boolean = false,
     val loadingMessages: Boolean = false,
     val memories: List<MemoryItem> = emptyList(),
@@ -157,6 +158,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             tts.speaking.collect { speaking -> _state.update { it.copy(speaking = speaking) } }
+        }
+        viewModelScope.launch {
+            tts.amplitude.collect { amplitude -> _state.update { it.copy(ttsAmplitude = amplitude) } }
         }
         viewModelScope.launch { boot() }
     }
@@ -419,7 +423,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         val text = current.input.trim()
         val attachment = current.attachment
         if (text.isEmpty() && attachment == null) return
-        android.util.Log.d("VivianChat", "send() called: text='$text', history=${current.messages.size} msgs, conversationId=${current.conversationId}")
+        android.util.Log.d(
+            "VivianChat",
+            "send() called: text='$text', imageAttached=${attachment != null}, imageChars=${attachment?.dataUrl?.length ?: 0}, history=${current.messages.size} msgs, conversationId=${current.conversationId}",
+        )
 
         val conversationId = current.conversationId.ifBlank { UUID.randomUUID().toString() }
         val create = conversationId !in current.cloudIds
@@ -532,15 +539,18 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearError() = _state.update { it.copy(errorBanner = null, lastFailedText = null) }
 
-    fun attachImage(uri: Uri) {
+    fun attachImage(uri: Uri, onPrepared: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val prepared = withContext(Dispatchers.IO) {
                 ImageTools.prepareChatImage(getApplication(), uri)
             }
             if (prepared == null) {
                 _state.update { it.copy(toast = tr("toast.openImage")) }
+                onPrepared(false)
             } else {
                 _state.update { it.copy(attachment = Attachment(prepared.dataUrl, prepared.preview)) }
+                android.util.Log.i("VivianChat", "Image prepared for chat: ${prepared.bytes} bytes")
+                onPrepared(true)
             }
         }
     }
@@ -572,7 +582,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun stopRecording(autoSend: Boolean = true) {
+    fun stopRecording(
+        autoSend: Boolean = true,
+        sendDispatcher: ((() -> Unit) -> Unit)? = null,
+    ) {
         if (!_state.value.recording) return
         recordTicker?.cancel()
         _state.update { it.copy(recording = false, recordSeconds = 0, audioLevel = 0f, transcribing = true) }
@@ -593,7 +606,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                         state.copy(input = if (state.input.isBlank()) text else "${state.input} $text")
                     }
                     if (autoSend) {
-                        send()
+                        val sendAction = { send() }
+                        if (sendDispatcher != null) sendDispatcher(sendAction) else sendAction()
                     }
                 }
             } catch (error: Exception) {

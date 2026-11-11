@@ -29,10 +29,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +50,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -74,6 +79,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +95,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import com.celestiasora.vivian.ui.theme.Ink
 import com.celestiasora.vivian.ui.theme.InkSoft
 import com.celestiasora.vivian.ui.theme.SystemSans
@@ -98,9 +110,9 @@ fun ChatScreen(
     onNewConversation: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
-    onAttachPhoto: (Uri) -> Unit,
+    onAttachPhoto: (Uri, (Boolean) -> Unit) -> Unit,
     onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
+    onStopRecording: (((() -> Unit) -> Unit) -> Unit),
     onCancelRecording: () -> Unit,
     onClearAttachment: () -> Unit,
     onStopSpeaking: () -> Unit,
@@ -117,24 +129,35 @@ fun ChatScreen(
     var micMessage by remember { mutableStateOf<String?>(null) }
     var textOpen by remember { mutableStateOf(false) }
     var showMiniMenu by remember { mutableStateOf(false) }
+    var liveCamera by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var pendingCameraSend by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var captureRequest by remember { mutableStateOf<(() -> Unit)?>(null) }
     val inputFocus = remember { FocusRequester() }
 
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) { cameraError = null; liveCamera = true }
+        else cameraError = "Camera permission is required"
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) onAttachPhoto(uri)
+        if (uri != null) onAttachPhoto(uri) { }
     }
-    // Live camera: launch the real camera app and attach the captured photo.
-    var pendingCapture by remember { mutableStateOf<Uri?>(null) }
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val uri = pendingCapture
-        pendingCapture = null
-        if (saved && uri != null) onAttachPhoto(uri)
+    val requestLiveCamera = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            liveCamera = !liveCamera
+        } else cameraPermission.launch(Manifest.permission.CAMERA)
     }
-    val launchCamera = {
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        pendingCapture = uri
-        cameraLauncher.launch(uri)
+    val sendWithLiveFrame: (() -> Unit) -> Unit = { dispatchSend ->
+        if (liveCamera && !state.sending) {
+            if (captureRequest == null) {
+                cameraError = "กล้องกำลังเปิดอยู่ ลองส่งอีกครั้งเมื่อเห็นภาพพรีวิว"
+            } else {
+                onClearAttachment()
+                pendingCameraSend = dispatchSend
+                captureRequest?.invoke()
+            }
+        } else dispatchSend()
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -196,6 +219,8 @@ fun ChatScreen(
         if (textOpen) {
             runCatching { inputFocus.requestFocus() }
             keyboard?.show()
+        } else {
+            keyboard?.hide()
         }
     }
 
@@ -218,12 +243,28 @@ fun ChatScreen(
     )
 
     Box(Modifier.fillMaxSize()) {
+        // Camera is the AR background; the transparent Live2D stage is layered above it.
+        if (liveCamera) {
+            LiveCameraView(
+                modifier = Modifier.fillMaxSize(),
+                onCaptureReady = { captureRequest = it },
+                onError = { cameraError = it; pendingCameraSend = null },
+                onCaptureComplete = { uri ->
+                    onAttachPhoto(uri) { prepared ->
+                        val dispatch = pendingCameraSend
+                        pendingCameraSend = null
+                        if (prepared) dispatch?.invoke()
+                        else cameraError = "เตรียมภาพจากกล้องไม่สำเร็จ จึงยังไม่ได้ส่งข้อความ"
+                    }
+                },
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (stageBlur > 0.dp) Modifier.blur(stageBlur) else Modifier)
         ) {
-            StageBackground(scene = background)
+            if (!liveCamera) StageBackground(scene = background)
 
             // The real Live2D model, once a model is synced and active, replaces
             // the orb placeholder entirely — same layering as the web.
@@ -241,15 +282,28 @@ fun ChatScreen(
                     manifestUrl = stageUrl,
                     expressions = state.activeExpressions,
                     resetKey = state.stageResetKey,
+                    mouthLevel = state.ttsAmplitude,
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else {
+            } else if (!liveCamera) {
                 StagePresence(
                     modifier = Modifier.padding(bottom = 120.dp),
                     speaking = state.speaking,
                     thinking = thinking,
                     recording = state.recording,
                 )
+            }
+        }
+
+        if (liveCamera) {
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)
+                .clip(CircleShape).background(Color(0xAA17131D)).clickable { liveCamera = false }
+                .padding(horizontal = 14.dp, vertical = 9.dp)) {
+                Text("×", color = Color.White, fontSize = 22.sp)
+            }
+            cameraError?.let { msg ->
+                Text(msg, Modifier.align(Alignment.TopCenter).padding(top = 60.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xCC17131D)).padding(12.dp), color = Color.White)
             }
         }
 
@@ -524,7 +578,7 @@ fun ChatScreen(
                         onClick = {
                             if (state.recording) {
                                 h(H.Success)
-                                onStopRecording()
+                                onStopRecording(sendWithLiveFrame)
                                 showMiniMenu = false
                             } else {
                                 h(H.Medium)
@@ -542,7 +596,7 @@ fun ChatScreen(
                         ),
                         onClick = {
                             h(H.Light)
-                            launchCamera()
+                            requestLiveCamera()
                             showMiniMenu = false
                         }
                     )
@@ -580,7 +634,7 @@ fun ChatScreen(
                     },
                     onStopDictation = {
                         h(H.Success)
-                        onStopRecording()
+                        onStopRecording(sendWithLiveFrame)
                     },
                     onCancelDictation = {
                         h(H.Soft)
@@ -609,7 +663,7 @@ fun ChatScreen(
                 onInputChange = onInputChange,
                 onSend = {
                     h(H.Medium)
-                    onSend()
+                    sendWithLiveFrame(onSend)
                     textOpen = false
                 },
                 onPickImage = {
@@ -797,6 +851,47 @@ private fun ComposerPill(
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun LiveCameraView(
+    modifier: Modifier,
+    onCaptureReady: (() -> Unit) -> Unit,
+    onCaptureComplete: (Uri) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val executor = remember { ContextCompat.getMainExecutor(context) }
+    val previewView = remember { PreviewView(context).apply {
+        scaleType = PreviewView.ScaleType.FILL_CENTER
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+    } }
+    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+
+    AndroidView(factory = { previewView }, modifier = modifier)
+    LaunchedEffect(previewView, lifecycleOwner) {
+        val provider = ProcessCameraProvider.getInstance(context).get()
+        try {
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            provider.unbindAll()
+            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+            onCaptureReady {
+                val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                val file = File(dir, "live-${System.currentTimeMillis()}.jpg")
+                val output = ImageCapture.OutputFileOptions.Builder(file).build()
+                imageCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                        onCaptureComplete(Uri.fromFile(file))
+                    }
+                    override fun onError(exception: ImageCaptureException) { onError(exception.message ?: "Camera capture failed") }
+                })
+            }
+        } catch (error: Exception) { onError(error.message ?: "Unable to open camera") }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } }
     }
 }
 

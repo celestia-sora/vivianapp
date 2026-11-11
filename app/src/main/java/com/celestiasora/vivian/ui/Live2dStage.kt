@@ -205,6 +205,13 @@ class StageWebView(context: Context) : WebView(context) {
         }
     }
 
+    fun setMouthLevel(level: Float) {
+        post {
+            if (!isStageReady) return@post
+            evaluateJavascript("window.stage && window.stage.setMouthLevel(${level.coerceIn(0f, 1f)})", null)
+        }
+    }
+
     fun resetStage() {
         post {
             if (!isStageReady) return@post
@@ -326,6 +333,7 @@ fun Live2dStage(
     manifestUrl: String?,
     expressions: Set<String>,
     resetKey: Int,
+    mouthLevel: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -336,5 +344,6 @@ fun Live2dStage(
     )
     LaunchedEffect(manifestUrl) { web.loadModel(manifestUrl) }
     LaunchedEffect(expressions) { web.setExpressions(expressions) }
+    LaunchedEffect(mouthLevel) { web.setMouthLevel(mouthLevel) }
     LaunchedEffect(resetKey) { if (resetKey > 0) web.resetStage() }
 }
