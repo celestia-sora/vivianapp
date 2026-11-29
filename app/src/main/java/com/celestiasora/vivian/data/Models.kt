@@ -2,7 +2,6 @@ package com.celestiasora.vivian.data
 
 import androidx.compose.ui.graphics.ImageBitmap
 
-/** Chat turn rendered in the app. [role] is "user" or "assistant". */
 data class ChatMessage(
     val id: String,
     val role: String,
@@ -19,7 +18,6 @@ data class ConversationSummary(
     val updatedAt: Long,
 )
 
-/** One page of `/api/conversations`; [nextOffset] is null on the last page. */
 data class ConversationPage(
     val items: List<ConversationSummary>,
     val nextOffset: Int?,
@@ -49,17 +47,12 @@ data class SceneItem(
     val updatedAt: String? = null,
 )
 
-/** One `*.model3.json` inside a cloud model package. */
 data class CloudModelManifest(
     val path: String,
     val name: String,
 )
 
-/**
- * A model package on the cloud storage (R2 blob behind a presigned URL).
- * [id] is the raw pack id; a concrete model key combines pack and manifest
- * as `"{id}:{manifestPath}"`, exactly like the web client does.
- */
+// model key format is "$id:$manifestPath"
 data class CloudModelPack(
     val id: String,
     val name: String,
@@ -69,19 +62,16 @@ data class CloudModelPack(
     val manifests: List<CloudModelManifest> = emptyList(),
 )
 
-/** Presigned download ticket from `GET /api/models/{id}`. */
 data class ModelDownloadTicket(
     val url: String,
     val byteSize: Long,
 )
 
-/** Draft id from `POST /api/models` before the parts are uploaded. */
 data class ModelUploadDraft(
     val id: String,
     val byteSize: Long,
 )
 
-/** A package extracted under `filesDir/live2d/packages/`. */
 data class LocalModelPack(
     val packId: String,
     val manifestPath: String,

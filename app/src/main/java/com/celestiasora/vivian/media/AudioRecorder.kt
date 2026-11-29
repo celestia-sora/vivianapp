@@ -13,9 +13,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
 
-/**
- * Records 16 kHz mono PCM into a WAV file that /api/stt accepts directly.
- */
 class AudioRecorder(private val context: Context) {
 
     private var record: AudioRecord? = null
@@ -69,7 +66,6 @@ class AudioRecorder(private val context: Context) {
                             output.write(buffer, 0, read)
                             writtenBytes += read
 
-                            // Compute real-time RMS amplitude normalized to 0.0f..1.0f
                             var sum = 0.0
                             val sampleCount = read / 2
                             var i = 0
@@ -94,8 +90,7 @@ class AudioRecorder(private val context: Context) {
                     raf.write(wavHeader(writtenBytes))
                 }
             } catch (_: Exception) {
-                // Stop/cancel may race with the read loop; the caller decides
-                // whether the remaining file is usable.
+                // stop/cancel may race with read loop
             } finally {
                 onAmplitude?.invoke(0f)
             }

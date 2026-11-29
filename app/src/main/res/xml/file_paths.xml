@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Camera captures are written to this cache folder and shared with the
-     system camera app through a FileProvider content URI. -->
+<!-- Camera captures and downloaded update APKs are stored under cacheDir and
+     shared via FileProvider content URIs. -->
 <paths>
     <cache-path name="camera" path="camera/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

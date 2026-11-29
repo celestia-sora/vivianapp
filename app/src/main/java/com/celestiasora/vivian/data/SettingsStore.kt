@@ -4,11 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Small, synchronous preferences store. Chat history is cached here so the
- * app opens instantly and keeps unsent/unsynced turns during an outage.
- */
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context) : UpdateMetadataStore {
 
     private val prefs = context.getSharedPreferences("vivian_settings", Context.MODE_PRIVATE)
 
@@ -48,17 +44,14 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_VOICE_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_VOICE_ID, value).apply()
 
-    /** Active Live2D model key as `"{packId}:{manifestPath}"`; local-first. */
     var activeModelId: String?
         get() = prefs.getString(KEY_ACTIVE_MODEL, null)
         set(value) = prefs.edit().putString(KEY_ACTIVE_MODEL, value).apply()
 
-    /** Texture-downscale preference for the Live2D stage: `auto`, `1024`, ... */
     var textureQuality: String
         get() = prefs.getString(KEY_TEXTURE_QUALITY, "auto") ?: "auto"
         set(value) = prefs.edit().putString(KEY_TEXTURE_QUALITY, value).apply()
 
-    /** Expression names the user picked to restore on load. */
     var activeExpressions: Set<String>
         get() {
             val raw = prefs.getString(KEY_ACTIVE_EXPRESSIONS, null) ?: return emptySet()
@@ -79,6 +72,48 @@ class SettingsStore(context: Context) {
             value.filter { it.isNotBlank() }.forEach { array.put(it) }
             prefs.edit().putString(KEY_ACTIVE_EXPRESSIONS, array.toString()).apply()
         }
+
+    override var lastUpdateCheckAt: Long
+        get() = prefs.getLong(KEY_UPDATE_LAST_CHECK, 0L)
+        set(value) = prefs.edit().putLong(KEY_UPDATE_LAST_CHECK, value).apply()
+
+    override var updateEtag: String?
+        get() = prefs.getString(KEY_UPDATE_ETAG, null)
+        set(value) = prefs.edit().putString(KEY_UPDATE_ETAG, value).apply()
+
+    override var cachedReleaseJson: String?
+        get() = prefs.getString(KEY_UPDATE_CACHED_JSON, null)
+        set(value) = prefs.edit().putString(KEY_UPDATE_CACHED_JSON, value).apply()
+
+    override var pendingUpdateApkPath: String?
+        get() = prefs.getString(KEY_PENDING_UPDATE_PATH, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_UPDATE_PATH, value).apply()
+
+    override var pendingUpdateVersion: String?
+        get() = prefs.getString(KEY_PENDING_UPDATE_VERSION, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_UPDATE_VERSION, value).apply()
+
+    override var pendingUpdateSha256: String?
+        get() = prefs.getString(KEY_PENDING_UPDATE_SHA256, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_UPDATE_SHA256, value).apply()
+
+    override var pendingUpdateJson: String?
+        get() = prefs.getString(KEY_PENDING_UPDATE_JSON, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_UPDATE_JSON, value).apply()
+
+    override var awaitingInstallPermission: Boolean
+        get() = prefs.getBoolean(KEY_AWAITING_INSTALL_PERMISSION, false)
+        set(value) = prefs.edit().putBoolean(KEY_AWAITING_INSTALL_PERMISSION, value).apply()
+
+    override fun clearPendingUpdate() {
+        prefs.edit()
+            .remove(KEY_PENDING_UPDATE_PATH)
+            .remove(KEY_PENDING_UPDATE_VERSION)
+            .remove(KEY_PENDING_UPDATE_SHA256)
+            .remove(KEY_PENDING_UPDATE_JSON)
+            .remove(KEY_AWAITING_INSTALL_PERMISSION)
+            .apply()
+    }
 
     fun loadChat(): ChatCache? {
         val raw = prefs.getString(KEY_CHAT, null) ?: return null
@@ -114,9 +149,7 @@ class SettingsStore(context: Context) {
         if (conversationId.isBlank()) return
         try {
             val array = JSONArray()
-            // SharedPreferences keeps the whole file in memory, so the cache is
-            // bounded by characters rather than by message count alone; long
-            // replies must not push the prefs file into the megabytes.
+            // bound cache by chars since SharedPreferences loads the whole file in memory
             var budget = MAX_CACHE_CHARS
             val recent = ArrayDeque<ChatMessage>()
             for (message in messages.asReversed()) {
@@ -143,7 +176,6 @@ class SettingsStore(context: Context) {
                 .put("messages", array)
             prefs.edit().putString(KEY_CHAT, root.toString()).apply()
         } catch (_: Exception) {
-            // A cache write must never break the live conversation.
         }
     }
 
@@ -172,6 +204,14 @@ class SettingsStore(context: Context) {
         private const val KEY_TEXTURE_QUALITY = "texture_quality"
         private const val KEY_ACTIVE_EXPRESSIONS = "active_expressions"
         private const val KEY_CHAT = "chat_cache"
+        private const val KEY_UPDATE_LAST_CHECK = "update_last_check_at"
+        private const val KEY_UPDATE_ETAG = "update_etag"
+        private const val KEY_UPDATE_CACHED_JSON = "update_cached_json"
+        private const val KEY_PENDING_UPDATE_PATH = "pending_update_path"
+        private const val KEY_PENDING_UPDATE_VERSION = "pending_update_version"
+        private const val KEY_PENDING_UPDATE_SHA256 = "pending_update_sha256"
+        private const val KEY_PENDING_UPDATE_JSON = "pending_update_json"
+        private const val KEY_AWAITING_INSTALL_PERMISSION = "awaiting_install_permission"
         private const val MAX_CACHED_MESSAGES = 200
         private const val MAX_CACHED_TEXT = 16_000
         private const val MAX_CACHE_CHARS = 320_000

@@ -93,13 +93,7 @@ import com.celestiasora.vivian.ui.theme.WebBgMid
 import com.celestiasora.vivian.ui.theme.WebBgSoft
 import kotlin.math.max
 
-// ---------------------------------------------------------------- surfaces
-
-/**
- * `radial-gradient(ellipse RX RY at CX CY, ...)` as a Compose brush: the shader
- * is built in a unit space and stretched, which is the only way to get a true
- * ellipse out of Compose's circular radial gradient.
- */
+// stretch unit radial shader to get a true ellipse
 private class EllipseGradient(
     private val colors: List<Color>,
     private val stops: List<Float>,
@@ -131,7 +125,6 @@ private class EllipseGradient(
     }
 }
 
-/** The live stage gradient (`companion-stage.vivian-bg`, phone breakpoint). */
 fun stageBrush(): Brush = EllipseGradient(
     colors = listOf(WebBgSoft, WebBg, WebBgMid, WebBgDeep),
     stops = listOf(0f, 0.34f, 0.68f, 1f),
@@ -141,7 +134,6 @@ fun stageBrush(): Brush = EllipseGradient(
     ry = 0.54f,
 )
 
-/** The private entrance gradient (`login-shell`). */
 fun loginBrush(): Brush = EllipseGradient(
     colors = listOf(WebBgGlow, WebBg, WebBgMid, WebBgMid),
     stops = listOf(0f, 0.45f, 0.80f, 1f),
@@ -151,7 +143,6 @@ fun loginBrush(): Brush = EllipseGradient(
     ry = 0.74f,
 )
 
-/** `login-shell` radial plus its aurora and star dust. */
 @Composable
 fun LoginBackdrop(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(loginBrush())) {
@@ -184,7 +175,6 @@ private fun AuroraBlobs() {
     }
 }
 
-/** The masked 94px dot grid behind the login card. */
 @Composable
 private fun StarDust() {
     Canvas(Modifier.fillMaxSize()) {
@@ -193,7 +183,6 @@ private fun StarDust() {
         var y = step / 2
         while (y < size.height) {
             val t = y / size.height
-            // mask-image: linear-gradient(transparent, #0008 45%, transparent)
             val fade = if (t < 0.45f) t / 0.45f else ((1f - t) / 0.55f).coerceAtLeast(0f)
             var x = step / 2
             while (x < size.width) {
@@ -227,19 +216,11 @@ fun StageBackground(
     }
 }
 
-/** A full-bleed stage that keeps the gradient visible under a soft scene photo. */
 @Composable
 fun StageGradient(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(stageBrush()))
 }
 
-// -------------------------------------------------------------------- orb
-
-/**
- * Expressive animated thinking orb powered by OrbMotion (valentineRutto/OrbMotionKMPLibrary).
- * Adapts its internal motion state according to AI activity:
- * Listening, Searching/Thinking, Composing/Speaking, or Breathing/Weaving.
- */
 @Composable
 fun SiriOrb(
     size: Dp,
@@ -264,7 +245,6 @@ fun SiriOrb(
     )
 }
 
-/** Soft orb used by smaller surfaces. */
 @Composable
 fun VivianOrb(
     size: Dp,
@@ -282,7 +262,6 @@ fun VivianOrb(
     )
 }
 
-/** Big stage presence that stands in for the Live2D canvas with OrbMotion. */
 @Composable
 fun StagePresence(
     modifier: Modifier = Modifier,
@@ -336,8 +315,6 @@ fun StagePresence(
     }
 }
 
-// ------------------------------------------------------------------ chrome
-
 @Composable
 fun CircleControl(
     size: Dp = 40.dp,
@@ -366,7 +343,6 @@ fun CircleControl(
     }
 }
 
-/** `.brand-mark`: a rotated blob outline with an open right edge. */
 @Composable
 fun BrandMark(size: Dp = 34.dp, color: Color = Ink) {
     Canvas(Modifier.size(size).rotate(-37f)) {
@@ -374,7 +350,6 @@ fun BrandMark(size: Dp = 34.dp, color: Color = Ink) {
         val inset = stroke / 2f
         val w = this.size.width - inset * 2
         val h = this.size.height - inset * 2
-        // border-radius: 87% 12% 87% 12%
         val big = CornerRadius(w * 0.435f, h * 0.435f)
         val small = CornerRadius(w * 0.06f, h * 0.06f)
         val path = Path().apply {
@@ -401,7 +376,6 @@ fun BrandMark(size: Dp = 34.dp, color: Color = Ink) {
     }
 }
 
-/** Crescent inside the login constellation. */
 @Composable
 fun CrescentMoon(modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -519,7 +493,6 @@ fun PanelHeader(
             }
             Spacer(Modifier.width(4.dp))
         } else {
-            // `.menu-window .floating-panel-head > div { margin-left: 42px }`
             Spacer(Modifier.width(44.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -582,16 +555,13 @@ fun GlassCard(
     )
 }
 
-/** True when the active palette is the light lavender theme (always, on the web). */
 @Composable
 fun isLightTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
-/** Translucent panel/card fill from the web glass recipe. */
 @Composable
 fun glassFill(@Suppress("UNUSED_PARAMETER") darkAlpha: Float = 0.08f): Color =
     Color(0x80FFFFFF)
 
-/** Hairline border for glass surfaces. */
 @Composable
 fun glassBorder(): Color = BorderInk
 
@@ -659,8 +629,6 @@ fun EmptyHint(text: String) {
     )
 }
 
-// ------------------------------------------------------------------ inputs
-
 @Composable
 fun WebTextField(
     value: String,
@@ -693,7 +661,7 @@ fun WebTextField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (singleLine) Modifier.heightIn(min = minHeight) else Modifier.heightIn(min = minHeight))
+                    .heightIn(min = minHeight)
                     .then(
                         if (chrome) {
                             Modifier
@@ -724,7 +692,6 @@ fun WebTextField(
     )
 }
 
-/** `.floating-option`: full-width glass row with a trailing strong value. */
 @Composable
 fun WebOption(
     label: String,
@@ -805,7 +772,6 @@ fun WebButton(
 val AccentBorder = BorderStroke(1.dp, BorderInkSoft)
 val SoftPlum = Ink
 
-/** Accessible 44dp hit area wrapper used around the orb controls. */
 @Composable
 fun TapTarget(content: @Composable () -> Unit) {
     Box(contentAlignment = Alignment.Center) { content() }

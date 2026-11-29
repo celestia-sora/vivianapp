@@ -11,6 +11,10 @@
 *.apk
 *.aab
 *.keystore
+*.jks
+*.p12
+keystore.properties
+dist/
 build-log.txt
 wrapper-log.txt
 gh-auth.log

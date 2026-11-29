@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileInputStream
 
-/** Plays Vivian's ElevenLabs MP3 replies with an on-disk cache. */
 class TtsPlayer(private val context: Context) {
 
     private val _speaking = MutableStateFlow(false)

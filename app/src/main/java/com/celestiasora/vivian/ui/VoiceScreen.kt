@@ -44,7 +44,6 @@ private val voiceLanguageOptions = listOf(
     Triple("zh", "Chinese", "中文"),
 )
 
-/** `Voice` panel — speech readability and the answering/reading language. */
 @Composable
 fun VoiceScreen(
     state: AppState,

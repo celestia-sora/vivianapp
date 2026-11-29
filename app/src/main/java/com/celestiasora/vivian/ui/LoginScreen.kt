@@ -109,7 +109,6 @@ fun LoginScreen(
                 .padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // login-brand
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +129,6 @@ fun LoginScreen(
 
             Spacer(Modifier.height(22.dp))
 
-            // login-card
             Column(
                 modifier = Modifier
                     .widthIn(max = 456.dp)
@@ -183,7 +181,6 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(26.dp))
 
-                // Mode pills
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     ModePill(tr("login.signIn"), mode == AuthMode.SIGN_IN) {
                         mode = AuthMode.SIGN_IN
@@ -292,7 +289,6 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // google-login-button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -432,7 +428,6 @@ fun LoginScreen(
     }
 }
 
-/** Itim for the Itim-only copy, without importing the theme object everywhere. */
 private val Family = com.celestiasora.vivian.ui.theme.Itim
 
 @Composable
@@ -446,7 +441,6 @@ private fun LoginConstellation() {
         Canvas(Modifier.fillMaxSize()) {
             val c = center
             val tilt = -27f
-            // outer orbit
             rotate(tilt, pivot = c) {
                 drawOval(
                     color = Color(0x558A6FB5),
@@ -465,7 +459,6 @@ private fun LoginConstellation() {
             }
         }
 
-        // login-moon
         Box(
             modifier = Modifier
                 .width(108.dp)
@@ -478,7 +471,6 @@ private fun LoginConstellation() {
             CrescentMoon(Modifier.size(64.dp))
         }
 
-        // login-stars
         Text(
             text = "✦",
             modifier = Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 42.dp),
@@ -601,7 +593,6 @@ private fun TokenDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     )
 }
 
-/** Thin wrapper kept for previews. */
 @Composable
 fun LoginBackgroundAccent(modifier: Modifier = Modifier) {
     Box(

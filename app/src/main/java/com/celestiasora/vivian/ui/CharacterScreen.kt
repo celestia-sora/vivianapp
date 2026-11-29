@@ -72,7 +72,6 @@ import java.util.Locale
 
 private val LoadedGreen = Color(0xFF22A06B)
 
-/** Label for a byte count, shared with the Status panel. */
 internal fun formatModelSize(bytes: Long): String = when {
     bytes >= 1L shl 30 -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0)
     bytes >= 1L shl 20 -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
@@ -88,7 +87,6 @@ private val textureQualityOptions = listOf(
     "original" to "Original · no downscale",
 )
 
-/** Sync the pack first (when it is cloud-only), then make it the active model. */
 private fun loadCurrentPack(
     state: AppState,
     packId: String,
@@ -101,11 +99,6 @@ private fun loadCurrentPack(
     } ?: onSyncModel(packId)
 }
 
-/**
- * `Character` panel — mirrors the web Model area: a Models / Expression /
- * Pose tab set, a carousel of cloud packages with a Loaded badge, texture
- * quality, zip import and separate delete actions for the device and cloud.
- */
 @Composable
 fun CharacterScreen(
     state: AppState,
@@ -254,7 +247,6 @@ private fun ModelsTab(
                 synced = state.syncedModelPacks.containsKey(pack.id),
                 active = state.activeModelId?.startsWith("${pack.id}:") == true,
                 busy = busy,
-                // Card click = keep it loaded: sync first, select afterwards.
                 onCardClick = {
                     loadCurrentPack(
                         state, pack.id, onSyncModel, onSelectModel,
@@ -276,7 +268,6 @@ private fun ModelsTab(
             Spacer(Modifier.height(13.dp))
             StatusLine(state, pack)
 
-            // Load-model action + percentage progress while the pack downloads.
             val activeOnDevice = state.activeModelId?.startsWith("${pack.id}:") == true
             val downloading = state.syncingModelId == pack.id
             if (downloading) {
@@ -397,7 +388,6 @@ private fun ModelsTab(
 
         if (pack != null) {
             Spacer(Modifier.height(19.dp))
-            // Device copy and cloud copy are deleted separately.
             val onDevice = state.syncedModelPacks.containsKey(pack.id)
             Box(
                 modifier = Modifier
@@ -605,7 +595,6 @@ private fun ModelCard(
                     ),
             )
         } else {
-            // Soft abstract portrait: layered orbs hint at the model artwork.
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -619,7 +608,6 @@ private fun ModelCard(
             )
         }
 
-        // Page dots.
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -636,7 +624,6 @@ private fun ModelCard(
             }
         }
 
-        // Badge.
         val badgeBg: Color
         val badgeText: String
         val badgeTextInk: Color

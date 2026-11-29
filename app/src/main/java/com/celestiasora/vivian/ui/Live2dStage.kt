@@ -22,20 +22,11 @@ import java.net.URLEncoder
 import java.util.Locale
 import org.json.JSONArray
 
-/** Local (intercepted) host the stage and pack manifests are served on. */
 private const val HOST = "appassets.androidplatform.net"
-
-/** The stage page, served from bundled assets. */
 private const val STAGE_URL = "https://$HOST/assets/live2d/index.html"
 
-/**
- * WebView-backed Live2D stage. The model files live under
- * `filesDir/live2d/packages` and are served through an intercepted local
- * host so the pixi-live2d-display runtime can fetch them like the web does.
- */
 object StageHost {
 
-    /** Local URL of a manifest: `/pack/{packId}/{manifestPath}`. */
     fun stageUrl(packId: String, manifestPath: String): String {
         val segments = manifestPath.split('/').filter { it.isNotBlank() }
         val encoded = segments.joinToString("/") { segment ->
@@ -77,7 +68,6 @@ object StageHost {
         return null
     }
 
-    /** A process-wide stage reused across chat recompositions. */
     fun obtain(context: Context): StageWebView {
         instance?.let { existing ->
             (existing.parent as? android.view.ViewGroup)?.removeView(existing)
@@ -142,9 +132,7 @@ class StageWebView(context: Context) : WebView(context) {
         }
         addJavascriptInterface(Bridge(), "VivianStage")
         setBackgroundColor(0x00000000)
-        // No explicit hardware layer: on some GPUs (Adreno 619L WebViews on
-        // custom ROMs) a transparent WebView pinned to its own layer keeps
-        // presenting stale or blank frames until something forces it.
+        // avoid hardware layer: some Adreno WebViews show stale/blank frames on transparent layers
         loadUrl(STAGE_URL)
     }
 
@@ -173,7 +161,6 @@ class StageWebView(context: Context) : WebView(context) {
         }
     }
 
-    /** Loads a local manifest (null empties the stage). */
     fun loadModel(manifestUrl: String?) {
         pendingModelUrl = manifestUrl
         currentPackId = manifestUrl?.let(::extractPackId)
@@ -219,7 +206,6 @@ class StageWebView(context: Context) : WebView(context) {
         }
     }
 
-    /** Resolve local-host URLs against bundled assets and synced packs. */
     private fun serve(rawUrl: String): WebResourceResponse? {
         val uri = runCatching { android.net.Uri.parse(rawUrl) }.getOrNull() ?: return null
         if (uri.host != HOST) return null
@@ -310,7 +296,6 @@ private fun isText(path: String): Boolean = when (path.substringAfterLast('.').l
     else -> false
 }
 
-/** MIME guesses for the files this host serves. */
 private fun mimeOf(path: String): String = when (path.substringAfterLast('.').lowercase(Locale.US)) {
     "html" -> "text/html"
     "js" -> "application/javascript"
@@ -324,10 +309,6 @@ private fun mimeOf(path: String): String = when (path.substringAfterLast('.').lo
     else -> "application/octet-stream"
 }
 
-/**
- * Renders the active Live2D model behind the chat UI. A null [manifestUrl]
- * empties the stage; a bump of [resetKey] re-centers the model.
- */
 @Composable
 fun Live2dStage(
     manifestUrl: String?,

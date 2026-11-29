@@ -3,12 +3,6 @@ package com.celestiasora.vivian.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 
-/**
- * App-wide interface languages. The single language setting on the Voice panel
- * drives both speech (TTS/STT/chat replies) and this interface dictionary, so
- * picking a language translates the whole app. `global` keeps the interface in
- * English while letting the server pick the reply language.
- */
 enum class UiLang(val nativeName: String) {
     EN("English"),
     TH("ไทย"),
@@ -17,36 +11,30 @@ enum class UiLang(val nativeName: String) {
     ZH("中文"),
 }
 
-/** Maps the stored speech-language code onto an interface language. */
 fun uiLangFor(language: String): UiLang = when (language) {
     "th" -> UiLang.TH
     "en" -> UiLang.EN
     "ja" -> UiLang.JA
     "ko" -> UiLang.KO
     "zh" -> UiLang.ZH
-    else -> UiLang.EN // "global" — auto speech, English interface
+    else -> UiLang.EN // "global" uses english ui
 }
 
 val LocalUiLang = staticCompositionLocalOf { UiLang.EN }
 
-/** Translated string for the current interface language inside composition. */
 @Composable
 fun tr(key: String): String = stringFor(LocalUiLang.current, key)
 
-/** Same as [tr] but with `String.format` placeholders such as `%1$d`. */
 @Composable
 fun trFormat(key: String, vararg args: Any): String =
     stringFor(LocalUiLang.current, key).format(*args)
 
-/** Non-composable lookup for ViewModels and plain helpers. */
 fun stringFor(lang: UiLang, key: String): String =
     STRINGS[key]?.get(lang) ?: STRINGS[key]?.get(UiLang.EN) ?: key
 
-/** [stringFor] with formatting. */
 fun formatFor(lang: UiLang, key: String, vararg args: Any): String =
     stringFor(lang, key).format(*args)
 
-/** Non-composable lookup for the data layer, which holds the language code. */
 fun dataString(language: String, key: String): String = stringFor(uiLangFor(language), key)
 
 private fun entry(en: String, th: String, ja: String, ko: String, zh: String) = mapOf(
@@ -58,8 +46,6 @@ private fun entry(en: String, th: String, ja: String, ko: String, zh: String) = 
 )
 
 private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
-
-    // ------------------------------------------------------------ common
     "cancel" to entry("Cancel", "ยกเลิก", "キャンセル", "취소", "取消"),
     "save" to entry("Save", "บันทึก", "保存", "저장", "保存"),
     "delete" to entry("Delete", "ลบ", "削除", "삭제", "删除"),
@@ -67,7 +53,6 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
     "close" to entry("Close", "ปิด", "閉じる", "닫기", "关闭"),
     "back" to entry("Back", "ย้อนกลับ", "戻る", "뒤로", "返回"),
 
-    // ------------------------------------------------------------ titles
     "title.menu" to entry("Menu", "เมนู", "メニュー", "메뉴", "菜单"),
     "title.conversations" to entry("Conversations", "บทสนทนา", "会話", "대화", "对话"),
     "title.memories" to entry("Memories", "ความทรงจำ", "記憶", "기억", "记忆"),
@@ -77,7 +62,6 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
     "title.status" to entry("Status", "สถานะ", "ステータス", "상태", "状态"),
     "title.settings" to entry("Settings", "การตั้งค่า", "設定", "설정", "设置"),
 
-    // ------------------------------------------------------------ voice
     "voice.vivianVoice" to entry(
         "Vivian's voice", "เสียงของ Vivian", "Vivian の声", "Vivian의 목소리", "Vivian 的声音",
     ),
@@ -102,7 +86,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "更改整个应用界面、Vivian 的回复和朗读语音",
     ),
 
-    // ------------------------------------------------------------ status
+    // status
     "status.account" to entry("Account", "บัญชี", "アカウント", "계정", "账户"),
     "status.user" to entry("User", "ผู้ใช้", "ユーザー", "사용자", "用户"),
     "status.tokenSession" to entry(
@@ -166,7 +150,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "此数据保存在设备上，并通过同一账号在所有平台同步",
     ),
 
-    // ------------------------------------------------------------ memory
+    // memory
     "memory.remembered" to entry(
         "What Vivian remembers", "สิ่งที่ Vivian จดจำ", "Vivian が覚えていること", "Vivian이 기억하는 것", "Vivian 记得的事",
     ),
@@ -227,7 +211,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "Edit memory summary", "แก้ไขสรุปความจำ", "記憶の要約を編集", "기억 요약 편집", "编辑记忆摘要",
     ),
 
-    // ------------------------------------------------------------ character
+    // character
     "char.tabModels" to entry("Models", "โมเดล", "モデル", "모델", "模型"),
     "char.tabExpression" to entry("Expression", "อารมณ์", "表情", "표정", "表情"),
     "char.tabPose" to entry("Pose", "ท่าทาง", "ポーズ", "포즈", "动作"),
@@ -396,7 +380,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "此模型还没有动作文件（.motion3.json）",
     ),
 
-    // ------------------------------------------------------------ settings
+    // settings
     "set.loggedIn" to entry("Signed in", "เข้าสู่ระบบอยู่", "ログイン中", "로그인 중", "已登录"),
     "set.signOut" to entry("Sign out", "ออก", "ログアウト", "로그아웃", "退出"),
     "set.instructions" to entry(
@@ -472,8 +456,118 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "Memories sync with web and desktop", "ข้อมูลความทรงจำซิงก์กับเว็บและเดสก์ท็อป",
         "記憶はウェブ版とデスクトップ版と同期します", "기억은 웹과 데스크톱과 동기화됩니다", "记忆与网页版和桌面版同步",
     ),
+    "set.updates" to entry(
+        "App updates", "อัปเดตแอป", "アプリのアップデート", "앱 업데이트", "应用更新",
+    ),
+    "set.versionLabel" to entry(
+        "Current version: %s", "เวอร์ชันปัจจุบัน: %s", "現在のバージョン: %s", "현재 버전: %s", "当前版本：%s",
+    ),
+    "set.checkUpdates" to entry(
+        "Check for updates", "ตรวจหาอัปเดต", "アップデートを確認", "업데이트 확인", "检查更新",
+    ),
 
-    // ------------------------------------------------------------ chat
+    // updates
+    "update.title" to entry(
+        "Update available", "มีเวอร์ชันใหม่พร้อมอัปเดต", "新しいアップデートがあります", "새 업데이트가 있습니다", "发现新版本",
+    ),
+    "update.versionArrow" to entry(
+        "v%1\$s → v%2\$s", "v%1\$s → v%2\$s", "v%1\$s → v%2\$s", "v%1\$s → v%2\$s", "v%1\$s → v%2\$s",
+    ),
+    "update.notesEmpty" to entry(
+        "A new version of Vivian is ready to install.",
+        "มี Vivian เวอร์ชันใหม่พร้อมให้ติดตั้งแล้ว",
+        "新しいバージョンの Vivian をインストールできます。",
+        "새 버전의 Vivian을 설치할 수 있어요.",
+        "新版本 Vivian 已准备好安装。",
+    ),
+    "update.downloadBtn" to entry("Update", "อัปเดต", "アップデート", "업데이트", "更新"),
+    "update.laterBtn" to entry("Later", "ไว้ทีหลัง", "あとで", "나중에", "稍后"),
+    "update.cancelBtn" to entry("Cancel", "ยกเลิก", "キャンセル", "취소", "取消"),
+    "update.retryBtn" to entry("Retry", "ลองใหม่", "再試行", "다시 시도", "重试"),
+    "update.installBtn" to entry("Install now", "ติดตั้งเลย", "今すぐインストール", "지금 설치", "立即安装"),
+    "update.openSettingsBtn" to entry(
+        "Open Settings", "ไปที่ตั้งค่า", "設定を開く", "설정 열기", "打开设置",
+    ),
+    "update.downloadingTitle" to entry(
+        "Downloading update", "กำลังดาวน์โหลดอัปเดต", "アップデートをダウンロード中", "업데이트 다운로드 중", "正在下载更新",
+    ),
+    "update.preparingDownload" to entry(
+        "Starting download…", "กำลังเริ่มดาวน์โหลด…", "ダウンロードを開始しています…", "다운로드 시작 중…", "正在开始下载…",
+    ),
+    "update.permissionTitle" to entry(
+        "Allow app installs", "อนุญาตให้ติดตั้งแอป", "アプリのインストールを許可", "앱 설치 허용", "允许安装应用",
+    ),
+    "update.permissionBody" to entry(
+        "Android requires permission for Vivian to install APK updates from this source. Tap Open Settings, turn on \"Allow from this source\", then return to Vivian.",
+        "Android ต้องให้สิทธิ์แอป Vivian ในการติดตั้งไฟล์ APK ก่อน กด \"ไปที่ตั้งค่า\" เปิดอนุญาตจากแหล่งนี้ แล้วกลับมาที่แอปเพื่อติดตั้งต่ออัตโนมัติ",
+        "APK アップデートをインストールするには、設定でこのアプリからのインストールを許可する必要があります。「設定を開く」から許可をオンにして戻ってください。",
+        "APK 업데이트를 설치하려면 설정에서 이 출처의 앱 설치를 허용해야 합니다. '설정 열기'를 눌러 허용한 뒤 돌아오세요.",
+        "Android 需要授予 Vivian 安装 APK 更新的权限。点击“打开设置”并开启“允许来自此来源的应用”，然后返回即可继续安装。",
+    ),
+    "update.permissionDenied" to entry(
+        "Permission wasn't enabled yet — open Settings and turn it on to continue installing.",
+        "ยังไม่ได้เปิดสิทธิ์ติดตั้ง — กรุณากดไปที่ตั้งค่าแล้วเปิดอนุญาตเพื่อติดตั้งต่อ",
+        "権限がまだ有効になっていません。設定を開いて許可をオンにしてください。",
+        "아직 권한이 허용되지 않았습니다. 설정에서 허용을 켜주세요.",
+        "尚未开启安装权限 — 请打开设置并开启以继续安装。",
+    ),
+    "update.readyTitle" to entry(
+        "Ready to install", "พร้อมติดตั้งแล้ว", "インストールの準備ができました", "설치 준비 완료", "准备安装",
+    ),
+    "update.readyBody" to entry(
+        "Vivian v%s has been downloaded. Tap Install now to open the Android installer.",
+        "ดาวน์โหลด Vivian v%s เสร็จแล้ว กด \"ติดตั้งเลย\" เพื่อเปิดหน้าติดตั้งของระบบ",
+        "Vivian v%s のダウンロードが完了しました。「今すぐインストール」をタップしてください。",
+        "Vivian v%s 다운로드가 완료되었습니다. '지금 설치'를 눌러 설치를 진행하세요.",
+        "Vivian v%s 已下载完成。点击“立即安装”以打开系统安装界面。",
+    ),
+    "update.errorTitle" to entry(
+        "Update failed", "อัปเดตไม่สำเร็จ", "アップデートに失敗しました", "업데이트 실패", "更新失败",
+    ),
+    "update.errOffline" to entry(
+        "Couldn't reach GitHub — check your internet connection and try again.",
+        "เชื่อมต่อ GitHub ไม่ได้ — กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่",
+        "GitHub に接続できませんでした。インターネット接続を確認して再試行してください。",
+        "GitHub에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+        "无法连接 GitHub — 请检查网络连接后重试。",
+    ),
+    "update.errRateLimit" to entry(
+        "GitHub rate limit reached — please try again later.",
+        "เรียกเช็กกับ GitHub ถี่เกินไปชั่วคราว — ลองใหม่อีกครั้งภายหลัง",
+        "GitHub のリクエスト制限に達しました。しばらくしてからお試しください。",
+        "GitHub 요청 제한에 도달했습니다. 잠시 후 다시 시도하세요.",
+        "已达到 GitHub 请求限制 — 请稍后再试。",
+    ),
+    "update.errNoAsset" to entry(
+        "A newer release exists on GitHub, but no release APK file is attached yet.",
+        "พบเวอร์ชันใหม่บน GitHub แต่ยังไม่มีไฟล์ APK แนบมากับ Release",
+        "新しいリリースが見つかりましたが、APK ファイルが添付されていません。",
+        "새 릴리스가 있지만 APK 파일이 첨부되어 있지 않습니다.",
+        "GitHub 上有新版本，但尚未附加 APK 安装包。",
+    ),
+    "update.errIncomplete" to entry(
+        "The download was interrupted before finishing. Tap Retry to download again.",
+        "ดาวน์โหลดไม่ครบเนื่องจากเน็ตหลุดหรือถูกขัดจังหวะ กดลองใหม่เพื่อโหลดอีกครั้ง",
+        "ダウンロードが途中で中断されました。再試行してください。",
+        "다운로드가 완료되기 전에 중단되었습니다. 다시 시도하세요.",
+        "下载在完成前中断，请点击重试。",
+    ),
+    "update.errChecksum" to entry(
+        "The downloaded APK failed verification and was removed for safety.",
+        "ไฟล์ APK ที่โหลดมาไม่ผ่านการตรวจสอบความถูกต้อง ระบบลบออกเพื่อความปลอดภัยแล้ว",
+        "ダウンロードした APK の検証に失敗したため削除しました。",
+        "다운로드한 APK 검증에 실패하여 안전을 위해 삭제했습니다.",
+        "下载的 APK 未通过校验，已为了安全将其删除。",
+    ),
+    "update.errDownload" to entry(
+        "Couldn't download or open the update package.",
+        "ดาวน์โหลดหรือเปิดไฟล์อัปเดตไม่สำเร็จ",
+        "アップデートパッケージのダウンロードまたは起動に失敗しました。",
+        "업데이트 패키지를 다운로드하거나 열 수 없습니다.",
+        "无法下载或打开更新安装包。",
+    ),
+
+    // chat
     "chat.type" to entry("Type", "พิมพ์", "入力", "입력", "输入"),
     "chat.mic" to entry("Mic", "ไมค์", "マイク", "마이크", "麦克风"),
     "chat.stop" to entry("Stop", "หยุด", "停止", "정지", "停止"),
@@ -512,7 +606,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "Sent an image", "ส่งรูปภาพ", "画像を送信", "이미지 전송", "发送图片",
     ),
 
-    // ------------------------------------------------------------ conversations
+    // conversations
     "conv.historyTitle" to entry(
         "Conversation history", "ประวัติบทสนทนา", "会話履歴", "대화 기록", "对话历史",
     ),
@@ -558,7 +652,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
     ),
     "conv.untitled" to entry("Conversation", "บทสนทนา", "会話", "대화", "对话"),
 
-    // ------------------------------------------------- data-layer error strings
+    // data-layer errors
     "err.signInFail" to entry(
         "Sign-in failed — try again", "เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้งนะคะ",
         "ログインに失敗しました。もう一度お試しください", "로그인에 실패했어요. 다시 시도하세요", "登录失败，请重试",
@@ -762,7 +856,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "エラーが発生しました (%1\$d)。もう一度お試しください", "오류가 발생했어요 (%1\$d). 다시 시도하세요", "出错了 (%1\$d)，请重试",
     ),
 
-    // ------------------------------------------------------------ login
+    // login
     "login.welcome" to entry(
         "Welcome back", "ยินดีต้อนรับกลับ", "おかえりなさい", "다시 오신 것을 환영해요", "欢迎回来",
     ),
@@ -855,7 +949,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "复制令牌后返回此应用，然后点按“粘贴令牌”",
     ),
 
-    // ------------------------------------------------------------------ scenes
+    // scenes
     "scene.gallery" to entry("Scene library", "คลังฉาก", "シーンライブラリ", "장면 보관함", "场景库"),
     "scene.add" to entry("Add scene", "เพิ่มฉาก", "シーンを追加", "장면 추가", "添加场景"),
     "scene.stageDefault" to entry(
@@ -917,7 +1011,7 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
     ),
     "scene.addConfirm" to entry("Add", "เพิ่ม", "追加", "추가", "添加"),
 
-    // ------------------------------------------------------------ toasts (ViewModel)
+    // toasts
     "toast.enterEmailPassword" to entry(
         "Enter your email and password first", "กรอกอีเมลและรหัสผ่านก่อนนะคะ",
         "先にメールとパスワードを入力してください", "먼저 이메일과 비밀번호를 입력하세요", "请先输入邮箱和密码",
@@ -1067,5 +1161,9 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
     "toast.modelCloudDeleted" to entry(
         "Deleted the model from cloud", "ลบโมเดลจากคลาวด์แล้ว",
         "クラウドからモデルを削除しました", "클라우드에서 모델을 삭제했어요", "已从云端删除模型",
+    ),
+    "toast.upToDate" to entry(
+        "You're on the latest version", "ใช้งานเวอร์ชันล่าสุดอยู่แล้ว",
+        "最新バージョンを利用中です", "최신 버전을 사용 중이에요", "当前已是最新版本",
     ),
 )

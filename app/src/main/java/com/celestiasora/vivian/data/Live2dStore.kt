@@ -7,13 +7,6 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
-/**
- * Local cache for cloud Live2D model packages. Each downloaded ZIP is
- * unpacked to `filesDir/live2d/packages/{packId}/`, validated against the
- * same Cubism model3.json contract the web client uses (Version 3, a
- * `.moc3` FileReference and at least one texture), and indexed in
- * `index.json` so the app knows what is on disk without re-browsing.
- */
 class Live2dStore(context: Context) {
 
     private val root = File(context.filesDir, "live2d")
@@ -49,10 +42,6 @@ class Live2dStore(context: Context) {
 
     fun packDir(packId: String): File = File(packagesDir, sanitize(packId))
 
-    /**
-     * Unzip [zip] for [packId], locate its primary `*.model3.json`, validate
-     * it like the web client and record the pack in the index file.
-     */
     @Throws(Exception::class)
     fun extract(packId: String, name: String, zip: File): LocalModelPack {
         val target = packDir(packId)
@@ -104,12 +93,7 @@ class Live2dStore(context: Context) {
         return local
     }
 
-    /**
-     * Rebuild the index entry for a pack that is already extracted on disk —
-     * used to migrate entries written by older builds that did not record
-     * expressions or motion groups. Returns the fresh entry, or null when
-     * the manifest cannot be found.
-     */
+    // rebuilds index entry for packs extracted by older builds
     fun reindex(packId: String): LocalModelPack? {
         val root = packDir(packId)
         var manifest: File? = null
@@ -139,11 +123,7 @@ class Live2dStore(context: Context) {
         return local
     }
 
-    /**
-     * Many packs (e.g. Narielle on the web) omit `FileReferences.Expressions`
-     * and instead ship one `.exp3.json` per expression — the web client
-     * counts those files, so we mirror that as a fallback.
-     */
+    // fallback for packs that omit FileReferences.Expressions
     private fun expressionNamesFromFiles(files: List<String>): List<String> = files
         .filter { it.endsWith(".exp3.json", ignoreCase = true) }
         .map { it.substringAfterLast('/').removeSuffix(".exp3.json") }
@@ -156,11 +136,6 @@ class Live2dStore(context: Context) {
         }
     }
 
-    /**
-     * Read a zip and validate every `*.model3.json` like the web importer
-     * (Version 3, `.moc3` Moc, textures present) before an upload is allowed.
-     * Returns the manifest list the server should record.
-     */
     @Throws(Exception::class)
     fun collectManifests(zip: File): List<CloudModelManifest> {
         val manifests = mutableListOf<CloudModelManifest>()
@@ -189,8 +164,6 @@ class Live2dStore(context: Context) {
             }
         }
         if (manifests.isEmpty()) throw Exception("No .model3.json found in this pack")
-        // The pack display name comes from the folder containing the primary
-        // manifest (e.g. `Narielle/Narielle.model3.json` -> `Narielle`).
         val folder = manifests.first().path.substringBeforeLast('/')
         if (folder.isNotBlank()) {
             val packName = folder.substringAfterLast('/')
@@ -211,7 +184,8 @@ class Live2dStore(context: Context) {
         if (textures.length() == 0) throw Exception("This model pack has no texture files")
     }
 
-    fun delete(packId: String) {        packDir(packId).deleteRecursively()
+    fun delete(packId: String) {
+        packDir(packId).deleteRecursively()
         try {
             val array = indexFile.takeIf { it.isFile }
                 ?.let { JSONObject(it.readText()).optJSONArray("packs") ?: JSONArray() }
@@ -226,16 +200,9 @@ class Live2dStore(context: Context) {
             filtered.forEach { kept.put(it) }
             indexFile.writeText(JSONObject().put("packs", kept).toString())
         } catch (_: Exception) {
-            // Losing the index entry only costs a re-sync, never break deletion.
         }
     }
 
-    // ------------------------------------------------------------------ parse
-
-    /**
-     * Same gate as the web importer: Version 3, a `.moc3` Moc reference and a
-     * non-empty texture list. Returns expression names and motion group names.
-     */
     @Throws(Exception::class)
     private fun parseModel3(file: File): Pair<List<String>, List<String>> {
         val root = JSONObject(file.readText())
@@ -265,7 +232,7 @@ class Live2dStore(context: Context) {
     @Throws(Exception::class)
     private fun entryToFile(target: File, rawName: String): File? {
         val name = rawName.replace('\\', '/').trimStart('/')
-        // Guard against the classic zip-slip traversal.
+        // zip-slip guard
         if (name.isBlank() || name.contains("..")) return null
         return File(target, name)
     }
@@ -312,7 +279,6 @@ class Live2dStore(context: Context) {
         private const val DEFAULT_BUFFER_SIZE = 8192
         private const val MAX_MANIFEST_CHARS = 2_000_000
 
-        /** Pack ids should already be URL-safe ids; extra safety is cheap. */
         private fun sanitize(packId: String): String =
             packId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
     }

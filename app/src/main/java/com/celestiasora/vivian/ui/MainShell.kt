@@ -97,7 +97,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Translucent panel body shared by the menu, conversations and settings panes. */
 @Composable
 fun PanelSurface(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
@@ -311,6 +310,7 @@ fun MainShell(
                         onMuted = vm::setMuted,
                         onSaveInstructions = vm::saveInstructions,
                         onSetBaseUrl = vm::setBaseUrl,
+                        onCheckUpdates = { vm.checkForUpdates(manual = true) },
                         onReset = vm::resetVivian,
                         onSignOut = vm::signOut,
                     )
@@ -348,7 +348,6 @@ private fun MenuPanel(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp)
         ) {
-            // `.floating-new-chat`
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

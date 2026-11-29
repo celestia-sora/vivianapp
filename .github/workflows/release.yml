@@ -1,0 +1,105 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify tag matches versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME#v}"
+          GRADLE_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
+          echo "Tag version: $TAG_NAME | Gradle versionName: $GRADLE_VERSION"
+          if [[ -z "$GRADLE_VERSION" || "$TAG_NAME" != "$GRADLE_VERSION" ]]; then
+            echo "ERROR: Tag v$TAG_NAME does not match versionName=\"$GRADLE_VERSION\" in app/build.gradle.kts"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Decode release keystore
+        id: keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
+            echo "ERROR: Missing RELEASE_KEYSTORE_BASE64 secret"
+            exit 1
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP}/vivian-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          echo "path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed release APK
+        env:
+          VIVIAN_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          VIVIAN_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          VIVIAN_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          VIVIAN_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease
+
+      - name: Verify APK signature and stage artifact
+        id: package
+        shell: bash
+        run: |
+          APK_IN="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "$APK_IN" ]]; then
+            echo "ERROR: Expected signed APK at $APK_IN"
+            exit 1
+          fi
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "ERROR: apksigner not found in $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs "$APK_IN"
+          GRADLE_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
+          mkdir -p dist
+          OUT_NAME="vivian-v${GRADLE_VERSION}.apk"
+          cp "$APK_IN" "dist/${OUT_NAME}"
+          echo "apk_path=dist/${OUT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/vivian-release.jks"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.apk_path }}
+          generate_release_notes: true
+
+      - name: Upload workflow artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vivian-release-apk
+          path: ${{ steps.package.outputs.apk_path }}

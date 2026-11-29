@@ -11,11 +11,6 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/**
- * Thin client for Vivian's existing secured Vercel API + the vivianAuth
- * sign-in service. All provider keys stay server-side; the app only holds the
- * user's opaque bearer session.
- */
 class VivianApi(
     private val settings: SettingsStore,
     private val tokens: SecureTokenStore,
@@ -29,7 +24,7 @@ class VivianApi(
         .retryOnConnectionFailure(true)
         .build()
 
-    /** Long file transfers must not die with the JSON client's 120s call cap. */
+    // no 120s call cap for large file transfers
     private val downloads: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -39,8 +34,6 @@ class VivianApi(
 
     private val apiBase get() = settings.baseUrl.trimEnd('/')
     private val authBase get() = settings.authUrl.trimEnd('/')
-
-    // ------------------------------------------------------------------ auth
 
     fun signIn(email: String, password: String): String {
         val body = JSONObject().put("email", email).put("password", password)
@@ -54,7 +47,6 @@ class VivianApi(
         return token
     }
 
-    /** Creates an unconfirmed account and asks vivianAuth to send the email link. */
     fun signUp(email: String, password: String): String {
         val body = JSONObject().put("email", email).put("password", password)
         val response = execute(
@@ -62,19 +54,12 @@ class VivianApi(
                 .url("$authBase/api/auth/signup")
                 .post(body.toString().toRequestBody(JSON))
         )
-        // The service answers with a generic success message; keep the copy
-        // localized and identical for new and existing addresses.
         if (JSONObject(response).optBoolean("ok", false)) {
             return dataString(settings.language, "err.verifySent")
         }
         return dataString(settings.language, "err.checkEmail")
     }
 
-    /**
-     * Confirms the stored bearer is still valid and, when vivianAuth exposes
-     * the account, refreshes the cached email. Older deployments return only
-     * `{ ok: true }`, in which case the cached email is kept.
-     */
     fun currentUser(): AuthUser? {
         val response = execute(authorized("$authBase/api/me"))
         val root = JSONObject(response)
@@ -97,13 +82,7 @@ class VivianApi(
         getVoicePreferences()
     }
 
-    // ---------------------------------------------------------------- status
-
-    /**
-     * Status-board probes. A probe never throws for an HTTP error status — any
-     * answered response proves the service is reachable. Only a network
-     * failure (DNS, TLS, timeout) means "offline".
-     */
+    // any http response means reachable; only network errors mean offline
     private fun probe(url: String): Int {
         val response = try {
             client.newCall(authorized(url).build()).execute()
@@ -113,16 +92,11 @@ class VivianApi(
         return response.use { it.code }
     }
 
-    /** Vercel API + the stored bearer session. */
     fun probeApi(): Int = probe("$apiBase/api/models")
 
-    /** The Vercel API's data layer (Supabase-backed reads). */
     fun probeSupabase(): Int = probe("$apiBase/api/conversations?offset=0")
 
-    /** vivianAuth on Cloudflare Workers. */
     fun probeCloudflare(): Int = probe("$authBase/api/me")
-
-    // ------------------------------------------------------------------ chat
 
     fun chat(
         messages: List<ChatMessage>,
@@ -184,8 +158,6 @@ class VivianApi(
         )
     }
 
-    // ---------------------------------------------------------- conversations
-
     fun listConversations(offset: Int = 0): ConversationPage {
         val response = execute(authorized("$apiBase/api/conversations?offset=$offset"))
         val root = JSONObject(response)
@@ -208,11 +180,7 @@ class VivianApi(
         return ConversationPage(items, next)
     }
 
-    /**
-     * Reads a whole conversation. `/api/conversations?id=…` returns at most 100
-     * messages per call plus a numeric `nextCursor`, so long conversations must
-     * be walked to the end or the newest turns would be silently dropped.
-     */
+    // walk cursor pages or newest turns get dropped
     fun readConversation(id: String): List<ChatMessage> {
         val messages = LinkedHashMap<String, ChatMessage>()
         var cursor = "0"
@@ -245,8 +213,6 @@ class VivianApi(
     fun deleteConversation(id: String) {
         execute(authorized("$apiBase/api/conversations?id=$id").delete())
     }
-
-    // ---------------------------------------------------------------- memory
 
     fun getMemory(): Pair<List<MemoryItem>, CompanionSnapshot?> {
         val response = execute(authorized("$apiBase/api/memory"))
@@ -298,8 +264,6 @@ class VivianApi(
         )
         return JSONObject(response).optString("summary")
     }
-
-    // ---------------------------------------------------------------- scenes
 
     fun getScenes(): Pair<List<SceneItem>, String?> {
         val response = execute(authorized("$apiBase/api/scenes"))
@@ -363,9 +327,6 @@ class VivianApi(
         execute(authorized("$apiBase/api/scenes/$id").delete())
     }
 
-    // ---------------------------------------------------------- live2d models
-
-    /** `GET /api/models` — the packs this account can see, plus usage line. */
     fun getModels(): Pair<List<CloudModelPack>, String?> {
         val response = execute(authorized("$apiBase/api/models"))
         val root = JSONObject(response)
@@ -410,7 +371,6 @@ class VivianApi(
         return packs to formatUsage(root.optJSONObject("usage"))
     }
 
-    /** `GET /api/models/{id}` — presigned R2 blob URL + recorded byte size. */
     fun getModelDownload(packId: String): ModelDownloadTicket {
         val response = execute(authorized("$apiBase/api/models/$packId"))
         val root = JSONObject(response)
@@ -422,11 +382,6 @@ class VivianApi(
         )
     }
 
-    /**
-     * Stream the package blob into [target], mirroring the web client's strict
-     * size contract (1..0x20000000 recorded, and the stream must match it
-     * exactly — a short download is corruption, not a "best effort").
-     */
     fun downloadModelPackage(ticket: ModelDownloadTicket, target: File, onProgress: (Int) -> Unit) {
         if (ticket.byteSize < 1 || ticket.byteSize > MAX_PACKAGE_BYTES) {
             throw ApiException(502, dataString(settings.language, "err.invalidPackSize"))
@@ -464,16 +419,11 @@ class VivianApi(
         execute(authorized("$apiBase/api/models/$packId").delete())
     }
 
-    /** `PATCH /api/models/preference` — [modelId] is `"{packId}:{manifestPath}"`. */
     fun setModelPreference(modelId: String) {
         val body = JSONObject().put("modelId", modelId)
         execute(authorized("$apiBase/api/models/preference").patch(body.toString().toRequestBody(JSON)))
     }
 
-    /**
-     * `POST /api/models` — open a draft pack with the recorded byte size and
-     * its manifests, exactly like the web importer does before part uploads.
-     */
     fun createModelUpload(byteSize: Long, manifests: List<CloudModelManifest>): ModelUploadDraft {
         val manifestJson = JSONArray()
         manifests.forEach { manifest ->
@@ -490,11 +440,6 @@ class VivianApi(
         return ModelUploadDraft(id = id, byteSize = root.optLong("byteSize", byteSize))
     }
 
-    /**
-     * Upload a package zip through presigned part URLs — 16 MiB parts in
-     * batches of 8 (`POST /api/models/{id}/parts?first=`), each PUT straight
-     * to object storage, then `POST /api/models/{id}` to finalize.
-     */
     fun uploadModelPackage(
         zip: File,
         packId: String,
@@ -551,7 +496,6 @@ class VivianApi(
         }
     }
 
-    /** `POST /api/models/{id}` — finalize the draft into a real pack. */
     fun finalizeModelUpload(packId: String): CloudModelPack {
         val root = JSONObject(
             execute(authorized("$apiBase/api/models/$packId").post(ByteArray(0).toRequestBody(null)))
@@ -574,8 +518,6 @@ class VivianApi(
             return it.body.bytes()
         }
     }
-
-    // ----------------------------------------------------------- voice/voice
 
     fun getVoicePreferences(): VoicePreferences {
         val response = execute(authorized("$apiBase/api/voice/preferences"))
@@ -636,19 +578,13 @@ class VivianApi(
         }
     }
 
-    // ---------------------------------------------------------------- helpers
-
     private fun authorized(url: String): Request.Builder {
         val builder = Request.Builder().url(url)
         tokens.token()?.let { builder.header("Authorization", "Bearer $it") }
         return builder
     }
 
-    /**
-     * One transparent retry for a dropped connection or a transient 5xx. The
-     * chat route stores turns by message id, so replaying the same request can
-     * never duplicate a conversation turn.
-     */
+    // safe to retry once: server deduplicates turns by message id
     private fun retrying(block: () -> String): String {
         var last: ApiException? = null
         for (attempt in 0..1) {
@@ -813,7 +749,6 @@ class VivianApi(
         }
     }
 
-    /** Best-effort read of the "Models + scenes" quota line from usage. */
     private fun formatUsage(usage: JSONObject?): String? {
         usage ?: return null
         val section = usage.optJSONObject("live2d") ?: usage
@@ -832,17 +767,9 @@ class VivianApi(
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         val SPEECH_LANGUAGES = setOf("th", "en", "ja", "ko", "zh")
-
-        /** `/api/conversations` pages 100 messages at a time; cap the walk. */
         private const val MAX_HISTORY_PAGES = 30
-
-        /** Web contract: model package blobs are 1 byte .. 512 MiB. */
         private const val MAX_PACKAGE_BYTES = 0x20000000L
-
-        /** Web contract: upload parts are 16 MiB each. */
         private const val PART_BYTES = 0x1000000L
-
-        /** Network drop (0) plus provider hiccups that are safe to replay. */
         private val RETRYABLE_STATUS = setOf(0, 502, 503)
     }
 }

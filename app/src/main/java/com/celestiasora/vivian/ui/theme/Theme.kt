@@ -13,29 +13,24 @@ import androidx.compose.ui.unit.sp
 import com.celestiasora.vivian.R
 import com.celestiasora.vivian.data.ThemeMode
 
-/*
- * The web build is light-only (`:root { color-scheme: light }`), so the app is
- * too. Every value below is lifted from app/globals.css so the two surfaces
- * cannot drift apart.
- */
-
-val WebBg = Color(0xFFE0D6FF)          // --color-background
-val WebBgSoft = Color(0xFFF4EFFF)      // stage highlight
-val WebBgMid = Color(0xFFCBBBF5)       // stage mid stop
-val WebBgDeep = Color(0xFFB7A3F0)      // stage outer stop
-val WebBgGlow = Color(0xFFFAF6FF)      // login radial highlight
-val Ink = Color(0xFF241329)            // --color-foreground
-val InkSoft = Color(0xFF5F5470)        // --color-muted-foreground
-val InkMuted = Color(0xFF7C6AA8)       // panel eyebrow / links
+// light-only palette synced with web app/globals.css
+val WebBg = Color(0xFFE0D6FF)
+val WebBgSoft = Color(0xFFF4EFFF)
+val WebBgMid = Color(0xFFCBBBF5)
+val WebBgDeep = Color(0xFFB7A3F0)
+val WebBgGlow = Color(0xFFFAF6FF)
+val Ink = Color(0xFF241329)
+val InkSoft = Color(0xFF5F5470)
+val InkMuted = Color(0xFF7C6AA8)
 val InkFaint = Color(0xFF8D7FA0)
-val Accent = Color(0xFFB98AD6)         // --color-brand-secondary
+val Accent = Color(0xFFB98AD6)
 val AccentSoft = Color(0xFFC4B5FD)
 val AccentDeep = Color(0xFF8A6FB5)
-val BorderInk = Color(0x29241329)      // --color-border (#24132929)
-val BorderInkSoft = Color(0x1F241329)  // #2413291f
+val BorderInk = Color(0x29241329)
+val BorderInkSoft = Color(0x1F241329)
 val Rose = Color(0xFF7C2E4A)
 val DangerInk = Color(0xFFB23A5B)
-val Blush = Color(0xFFE88AA0)          // --color-destructive
+val Blush = Color(0xFFE88AA0)
 val Mint = Color(0xFF9FE6C7)
 val PanelPaper = Color(0xFFF9F7FA)
 val PanelCard = Color(0xFFFFFFFF)
@@ -43,7 +38,7 @@ val CardTint = Color(0xFF88627B)
 val NightSurface = PanelPaper
 val NightSurfaceHigh = Color(0xFFEFE7EC)
 
-// Legacy names kept so existing call sites keep the new palette.
+// legacy aliases
 val Lavender = WebBg
 val LavenderSoft = WebBgSoft
 val Plum = Ink
@@ -75,11 +70,9 @@ private val VivScheme = lightColorScheme(
     scrim = Color(0xFF090511),
 )
 
-/** The web body face: Itim 400 for everything that is not explicitly system-ui. */
 val Itim = FontFamily(Font(R.font.itim_regular, FontWeight.Normal))
 val ItimFont = Itim
 
-/** `system-ui, sans-serif` from the panel CSS. */
 val SystemSans = FontFamily.SansSerif
 
 private val VivianTypography = Typography(

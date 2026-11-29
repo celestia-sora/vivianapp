@@ -36,7 +36,6 @@ import com.celestiasora.vivian.ui.theme.SystemSans
 private val ServiceGreen = Color(0xFF22A06B)
 private val ServiceRed = Color(0xFFD0597F)
 
-/** `Status` panel — a quick, honest overview of what Vivian is holding. */
 @Composable
 fun StatusScreen(
     state: AppState,
@@ -150,7 +149,6 @@ private fun StatusRow(label: String, value: String) {
     }
 }
 
-/** One cloud service: colored dot + state text (checking / connected / offline). */
 @Composable
 private fun ServiceRow(label: String, service: com.celestiasora.vivian.ui.CloudService) {
     val okGreen = ServiceGreen

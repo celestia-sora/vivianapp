@@ -1,8 +1,3 @@
-/**
- * Live2D stage — mirrors the web vivian stage: transparent Pixi scene with
- * drag-to-move, pinch-to-zoom, double-tap reset and additive expression
- * blending on top of pixi-live2d-display (Cubism 4).
- */
 window.addEventListener('DOMContentLoaded', function () {
   'use strict';
 
@@ -34,13 +29,11 @@ window.addEventListener('DOMContentLoaded', function () {
 
   let model = null;
   let manifestUrl = null;
-  let moved = false; // true once the user drags/zooms away from the fitted pose
+  let moved = false;
 
-  // ---- additive expression blending ----------------------------------
-
-  const expressionCache = new Map(); // name -> [{id, value, blend}]
-  const merged = new Map();          // id -> {blend, value, base, rest}
-  let mergeGeneration = 0;           // bumped while loading to drop races
+  const expressionCache = new Map();
+  const merged = new Map();
+  let mergeGeneration = 0;
 
   async function loadExpression(name) {
     if (expressionCache.has(name)) return expressionCache.get(name);
@@ -70,8 +63,8 @@ window.addEventListener('DOMContentLoaded', function () {
 
   function sanitizeBlend(raw) {
     const text = String(raw || 'Add').trim().toLowerCase();
-    if (text.toLowerCase() === 'multiply') return 'Multiply';
-    if (text.toLowerCase() === 'overwrite') return 'Overwrite';
+    if (text === 'multiply') return 'Multiply';
+    if (text === 'overwrite') return 'Overwrite';
     return 'Add';
   }
 
@@ -81,8 +74,7 @@ window.addEventListener('DOMContentLoaded', function () {
     try {
       merged.forEach(function (state) {
         if (state.base === null) {
-          // First frame after (re)planning: capture the untouched value so
-          // Add/Multiply never double-apply on top of themselves.
+          // capture untouched value on first frame so add/multiply don't stack
           try { state.base = core.getParameterValueById(state.home); }
           catch (_error) { state.base = 0; }
         }
@@ -91,14 +83,10 @@ window.addEventListener('DOMContentLoaded', function () {
           : state.base + state.value;
         core.setParameterValueById(state.home, out);
       });
-    } catch (_error) {
-      // Parameters the core does not know are ignored; other ids keep going.
-    }
+    } catch (_error) {}
   }
 
-  // The renderer applies the merged params only where motions leave them
-  // alone, so this runs after the model update loop with the lowest
-  // priority: values persist into the next rendered frame.
+  // run after model update so params persist into the rendered frame
   let tickerBound = false;
   let mouthTarget = 0;
   let mouthCurrent = 0;
@@ -127,9 +115,8 @@ window.addEventListener('DOMContentLoaded', function () {
     if (!model) return;
     const core = model.internalModel.coreModel;
     merged.forEach(function (state, id) {
-      // Remove a finished additive/multiply bias once, right away.
       if (state.base !== null) {
-        try { core.setParameterValueById(id, state.base); } catch (_error) { /* ok */ }
+        try { core.setParameterValueById(id, state.base); } catch (_error) {}
       }
     });
   }
@@ -145,11 +132,10 @@ window.addEventListener('DOMContentLoaded', function () {
         const list = await loadExpression(name);
         list.forEach(function (param) { plan.push(param); });
       } catch (_error) {
-        // Unknown names are skipped — the device cache may hold fewer files
-        // than the cloud pack advertises.
+        // device cache may have fewer files than cloud advertises
       }
     }
-    if (generation !== mergeGeneration) return; // superseded while loading
+    if (generation !== mergeGeneration) return;
 
     clearBiases();
 
@@ -162,7 +148,7 @@ window.addEventListener('DOMContentLoaded', function () {
     removed.forEach(function (state) {
       if (state.base !== null && model) {
         try { model.internalModel.coreModel.setParameterValueById(state.home, state.base); }
-        catch (_error) { /* ok */ }
+        catch (_error) {}
       }
     });
 
@@ -176,8 +162,6 @@ window.addEventListener('DOMContentLoaded', function () {
       });
     });
   }
-
-  // ---- vivianlabs model-wind physics ---------------------------------
 
   const clamp = (value) => Math.max(-1, Math.min(1, value));
   const WIND_STRENGTH = 0.5;
@@ -298,8 +282,6 @@ window.addEventListener('DOMContentLoaded', function () {
     };
   }
 
-  // ---- model fitting + gestures --------------------------------------
-
   let baseScale = 1;
   let detachWind = null;
 
@@ -378,7 +360,6 @@ window.addEventListener('DOMContentLoaded', function () {
       const midX = (pair[0].x + pair[1].x) / 2;
       const midY = (pair[0].y + pair[1].y) / 2;
       const factor = dist / gesture.pinchStart.distance;
-      // Defined bounds: down to 40% fitted size, up to 2.8x fitted size (never culls/disappears)
       const minScale = baseScale * 0.4;
       const maxScale = baseScale * 2.8;
       const newScale = Math.max(minScale, Math.min(maxScale, gesture.pinchStart.scale * factor));
@@ -425,15 +406,12 @@ window.addEventListener('DOMContentLoaded', function () {
     ro.observe(document.body);
   }
 
-  // ---- bridge --------------------------------------------------------
-
   function captureSnapshot() {
     if (!model) return;
     try {
       app.renderer.render(app.stage);
       const bounds = model.getBounds();
       const res = app.renderer.resolution || 1;
-      console.log('SNAPSHOT_BOUNDS', bounds.x, bounds.y, bounds.width, bounds.height, 'res:', res, 'view:', app.view.width, app.view.height);
 
       const canvas = document.createElement('canvas');
       const w = 320;
@@ -450,7 +428,6 @@ window.addEventListener('DOMContentLoaded', function () {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // Model head & bust crop taking resolution into account
       const cropW = bounds.width;
       const cropH = cropW * (h / w);
       const sx = bounds.x * res;

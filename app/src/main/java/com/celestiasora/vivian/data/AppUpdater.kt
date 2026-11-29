@@ -1,0 +1,536 @@
+package com.celestiasora.vivian.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.URI
+import java.security.MessageDigest
+import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
+
+interface UpdateMetadataStore {
+    var lastUpdateCheckAt: Long
+    var updateEtag: String?
+    var cachedReleaseJson: String?
+    var pendingUpdateApkPath: String?
+    var pendingUpdateVersion: String?
+    var pendingUpdateSha256: String?
+    var pendingUpdateJson: String?
+    var awaitingInstallPermission: Boolean
+    fun clearPendingUpdate()
+}
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val notes: String,
+    val downloadUrl: String,
+    val assetName: String,
+    val sizeBytes: Long,
+    val sha256: String?,
+) {
+    fun toJsonString(): String = JSONObject()
+        .put("tagName", tagName)
+        .put("versionName", versionName)
+        .put("notes", notes)
+        .put("downloadUrl", downloadUrl)
+        .put("assetName", assetName)
+        .put("sizeBytes", sizeBytes)
+        .put("sha256", sha256 ?: "")
+        .toString()
+
+    companion object {
+        fun fromJsonString(raw: String): AppReleaseInfo? = runCatching {
+            val obj = JSONObject(raw)
+            val tagName = obj.optString("tagName")
+            val versionName = obj.optString("versionName")
+            val downloadUrl = obj.optString("downloadUrl")
+            val assetName = obj.optString("assetName")
+            if (tagName.isBlank() || versionName.isBlank() || downloadUrl.isBlank()) return@runCatching null
+            AppReleaseInfo(
+                tagName = tagName,
+                versionName = versionName,
+                notes = obj.optString("notes"),
+                downloadUrl = downloadUrl,
+                assetName = assetName,
+                sizeBytes = obj.optLong("sizeBytes", -1L),
+                sha256 = obj.optString("sha256").takeIf { it.isNotBlank() },
+            )
+        }.getOrNull()
+    }
+}
+
+enum class UpdateErrorKind {
+    OFFLINE,
+    RATE_LIMITED,
+    NO_APK_ASSET,
+    DOWNLOAD_FAILED,
+    INCOMPLETE,
+    CHECKSUM_MISMATCH,
+    HTTP,
+}
+
+sealed interface UpdateCheckResult {
+    data object UpToDate : UpdateCheckResult
+    data object Throttled : UpdateCheckResult
+    data class Available(val release: AppReleaseInfo) : UpdateCheckResult
+    data class Error(val kind: UpdateErrorKind, val detail: String? = null) : UpdateCheckResult
+}
+
+class UpdateDownloadException(
+    val kind: UpdateErrorKind,
+    override val message: String,
+) : Exception(message)
+
+class AppUpdater(
+    private val store: UpdateMetadataStore,
+    private val latestReleaseUrl: String = DEFAULT_LATEST_RELEASE_URL,
+    private val apiClient: OkHttpClient = defaultApiClient(),
+    private val downloadClient: OkHttpClient = defaultDownloadClient(),
+) {
+
+    fun checkForUpdate(
+        currentVersion: String,
+        manual: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ): UpdateCheckResult {
+        val lastCheck = store.lastUpdateCheckAt
+        if (!manual && lastCheck > 0L && (nowMs - lastCheck) in 0 until CHECK_INTERVAL_MS) {
+            return UpdateCheckResult.Throttled
+        }
+
+        val cachedJson = store.cachedReleaseJson
+        val etag = store.updateEtag
+        val firstResult = fetchLatest(currentVersion, etag.takeIf { !cachedJson.isNullOrBlank() }, nowMs)
+
+        // 304 with missing/corrupt local cache -> retry without etag
+        if (firstResult == FetchOutcome.RetryWithoutEtag) {
+            store.updateEtag = null
+            store.cachedReleaseJson = null
+            return when (val retry = fetchLatest(currentVersion, null, nowMs)) {
+                is FetchOutcome.Done -> retry.result
+                FetchOutcome.RetryWithoutEtag -> UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Unexpected 304")
+            }
+        }
+        return (firstResult as FetchOutcome.Done).result
+    }
+
+    private sealed interface FetchOutcome {
+        data class Done(val result: UpdateCheckResult) : FetchOutcome
+        data object RetryWithoutEtag : FetchOutcome
+    }
+
+    private fun fetchLatest(
+        currentVersion: String,
+        etag: String?,
+        nowMs: Long,
+    ): FetchOutcome {
+        val requestBuilder = Request.Builder()
+            .url(latestReleaseUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "Vivian-Android/$currentVersion")
+        if (!etag.isNullOrBlank()) {
+            requestBuilder.header("If-None-Match", etag)
+        }
+
+        val response = try {
+            apiClient.newCall(requestBuilder.build()).execute()
+        } catch (error: IOException) {
+            return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.OFFLINE, error.message))
+        }
+
+        response.use { res ->
+            if (res.code == 304) {
+                val cached = store.cachedReleaseJson ?: return FetchOutcome.RetryWithoutEtag
+                val parsed = parseReleaseMetadata(cached) ?: return FetchOutcome.RetryWithoutEtag
+                store.lastUpdateCheckAt = nowMs
+                return FetchOutcome.Done(evaluateParsedRelease(currentVersion, parsed))
+            }
+
+            if (res.code == 403 || res.code == 429) {
+                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED, "HTTP ${res.code}"))
+            }
+
+            if (!res.isSuccessful) {
+                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "HTTP ${res.code}"))
+            }
+
+            val body = res.body.string()
+            val parsed = parseReleaseMetadata(body)
+                ?: return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Invalid release JSON"))
+
+            val evaluated = evaluateParsedRelease(currentVersion, parsed)
+            if (evaluated !is UpdateCheckResult.Error) {
+                store.updateEtag = res.header("ETag")
+                store.cachedReleaseJson = body
+                store.lastUpdateCheckAt = nowMs
+            }
+            return FetchOutcome.Done(evaluated)
+        }
+    }
+
+    private fun evaluateParsedRelease(
+        currentVersion: String,
+        parsed: ParsedRelease,
+    ): UpdateCheckResult {
+        if (parsed.isDraft || parsed.isPrerelease) return UpdateCheckResult.UpToDate
+        if (!isNewerVersion(currentVersion, parsed.versionName)) return UpdateCheckResult.UpToDate
+        val release = parsed.release ?: return UpdateCheckResult.Error(UpdateErrorKind.NO_APK_ASSET)
+        return UpdateCheckResult.Available(release)
+    }
+
+    @Throws(Exception::class)
+    fun downloadApk(
+        release: AppReleaseInfo,
+        updatesDir: File,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+        onCallCreated: (Call) -> Unit = {},
+    ): File {
+        updatesDir.mkdirs()
+        val safeVersion = sanitizeSegment(release.versionName)
+        val targetFile = File(updatesDir, "vivian-$safeVersion.apk")
+        if (targetFile.isFile && isVerifiedApkFile(targetFile, release.sizeBytes, release.sha256)) {
+            persistPending(release, targetFile)
+            onProgress(targetFile.length(), targetFile.length())
+            return targetFile
+        }
+
+        updatesDir.listFiles()?.forEach { it.delete() }
+
+        val partFile = File(updatesDir, "${targetFile.name}.part")
+        val request = Request.Builder()
+            .url(release.downloadUrl)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "Vivian-Android")
+            .build()
+
+        val call = downloadClient.newCall(request)
+        onCallCreated(call)
+
+        val response = try {
+            call.execute()
+        } catch (error: IOException) {
+            partFile.delete()
+            if (call.isCanceled()) throw CancellationException("Update download cancelled")
+            throw UpdateDownloadException(UpdateErrorKind.OFFLINE, error.message ?: "Network error")
+        }
+
+        response.use { res ->
+            if (!res.isSuccessful) {
+                partFile.delete()
+                throw UpdateDownloadException(UpdateErrorKind.HTTP, "HTTP ${res.code}")
+            }
+
+            val body = res.body
+            val headerLength = body.contentLength()
+            val expectedTotal = when {
+                headerLength > 0L -> headerLength
+                release.sizeBytes > 0L -> release.sizeBytes
+                else -> -1L
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            var downloaded = 0L
+            var lastPercent = -1
+            var lastReportedBytes = 0L
+
+            try {
+                body.byteStream().use { input ->
+                    partFile.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            if (call.isCanceled()) {
+                                throw CancellationException("Update download cancelled")
+                            }
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            downloaded += read
+
+                            val percent = if (expectedTotal > 0L) {
+                                ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 100)
+                            } else {
+                                -1
+                            }
+                            if (percent != lastPercent || downloaded - lastReportedBytes >= 131_072L) {
+                                lastPercent = percent
+                                lastReportedBytes = downloaded
+                                onProgress(downloaded, expectedTotal)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                partFile.delete()
+                throw cancelled
+            } catch (error: IOException) {
+                partFile.delete()
+                if (call.isCanceled()) throw CancellationException("Update download cancelled")
+                throw UpdateDownloadException(UpdateErrorKind.DOWNLOAD_FAILED, error.message ?: "Stream error")
+            }
+
+            if (downloaded <= 0L) {
+                partFile.delete()
+                throw UpdateDownloadException(UpdateErrorKind.DOWNLOAD_FAILED, "Empty APK payload")
+            }
+            if (headerLength > 0L && downloaded != headerLength) {
+                partFile.delete()
+                throw UpdateDownloadException(UpdateErrorKind.INCOMPLETE, "Truncated transfer")
+            }
+            if (release.sizeBytes > 0L && downloaded != release.sizeBytes) {
+                partFile.delete()
+                throw UpdateDownloadException(UpdateErrorKind.INCOMPLETE, "Size mismatch")
+            }
+
+            val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!release.sha256.isNullOrBlank() && !actualSha256.equals(release.sha256, ignoreCase = true)) {
+                partFile.delete()
+                throw UpdateDownloadException(UpdateErrorKind.CHECKSUM_MISMATCH, "SHA-256 mismatch")
+            }
+
+            onProgress(downloaded, if (expectedTotal > 0L) expectedTotal else downloaded)
+
+            if (targetFile.exists()) targetFile.delete()
+            if (!partFile.renameTo(targetFile)) {
+                partFile.copyTo(targetFile, overwrite = true)
+                partFile.delete()
+            }
+            persistPending(release, targetFile)
+            return targetFile
+        }
+    }
+
+    fun recoverPendingUpdate(currentVersion: String, updatesDir: File): Pair<AppReleaseInfo, File>? {
+        val path = store.pendingUpdateApkPath
+        val version = store.pendingUpdateVersion
+        val rawJson = store.pendingUpdateJson
+        if (path.isNullOrBlank() || version.isNullOrBlank() || rawJson.isNullOrBlank()) {
+            if (updatesDir.isDirectory) {
+                updatesDir.listFiles()?.forEach { it.delete() }
+            }
+            return null
+        }
+
+        if (!isNewerVersion(currentVersion, version)) {
+            store.clearPendingUpdate()
+            updatesDir.listFiles()?.forEach { it.delete() }
+            return null
+        }
+
+        val file = File(path)
+        val release = AppReleaseInfo.fromJsonString(rawJson)
+        if (!file.isFile || release == null || !isVerifiedApkFile(file, release.sizeBytes, store.pendingUpdateSha256)) {
+            store.clearPendingUpdate()
+            updatesDir.listFiles()?.forEach { it.delete() }
+            return null
+        }
+        return release to file
+    }
+
+    private fun persistPending(release: AppReleaseInfo, file: File) {
+        store.pendingUpdateApkPath = file.absolutePath
+        store.pendingUpdateVersion = release.versionName
+        store.pendingUpdateSha256 = release.sha256
+        store.pendingUpdateJson = release.toJsonString()
+    }
+
+    companion object {
+        const val DEFAULT_LATEST_RELEASE_URL =
+            "https://api.github.com/repos/celestia-sora/vivianapp/releases/latest"
+        const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+        fun updatesDir(context: Context): File = File(context.cacheDir, "updates")
+
+        fun canRequestPackageInstalls(context: Context): Boolean =
+            context.packageManager.canRequestPackageInstalls()
+
+        fun unknownSourcesIntent(context: Context): Intent =
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun installApkIntent(context: Context, apkFile: File): Intent {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile,
+            )
+            return Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+
+        internal data class ParsedRelease(
+            val versionName: String,
+            val isDraft: Boolean,
+            val isPrerelease: Boolean,
+            val release: AppReleaseInfo?,
+        )
+
+        internal fun parseReleaseMetadata(rawJson: String): ParsedRelease? {
+            val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+            val tagName = root.optString("tag_name").trim()
+            if (tagName.isBlank()) return null
+            val versionName = normalizeVersion(tagName)
+            val isDraft = root.optBoolean("draft", false)
+            val isPrerelease = root.optBoolean("prerelease", false)
+            val notes = root.optString("body").trim()
+            val assets = root.optJSONArray("assets") ?: JSONArray()
+            val asset = selectApkAsset(assets)
+            val release = asset?.let {
+                AppReleaseInfo(
+                    tagName = tagName,
+                    versionName = versionName,
+                    notes = notes,
+                    downloadUrl = it.downloadUrl,
+                    assetName = it.name,
+                    sizeBytes = it.sizeBytes,
+                    sha256 = it.sha256,
+                )
+            }
+            return ParsedRelease(
+                versionName = versionName,
+                isDraft = isDraft,
+                isPrerelease = isPrerelease,
+                release = release,
+            )
+        }
+
+        internal fun selectApkAsset(assets: JSONArray): AppReleaseInfoAsset? {
+            val candidates = buildList {
+                for (i in 0 until assets.length()) {
+                    val item = assets.optJSONObject(i) ?: continue
+                    val name = item.optString("name").trim()
+                    val url = item.optString("browser_download_url").trim()
+                    if (!name.endsWith(".apk", ignoreCase = true)) continue
+                    if (!isAllowedDownloadUrl(url)) continue
+                    if (name.contains("debug", ignoreCase = true)) continue
+                    if (name.contains("unsigned", ignoreCase = true)) continue
+                    val size = item.optLong("size", -1L)
+                    val digestRaw = item.optString("digest").trim()
+                    val sha256 = digestRaw
+                        .takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                        ?.substringAfter(':')
+                        ?.trim()
+                        ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F' } }
+                    add(AppReleaseInfoAsset(name, url, size, sha256))
+                }
+            }
+            if (candidates.isEmpty()) return null
+            return candidates.firstOrNull { it.name.startsWith("vivian", ignoreCase = true) }
+                ?: candidates.firstOrNull { it.name.contains("release", ignoreCase = true) }
+                ?: candidates.first()
+        }
+
+        internal data class AppReleaseInfoAsset(
+            val name: String,
+            val downloadUrl: String,
+            val sizeBytes: Long,
+            val sha256: String?,
+        )
+
+        fun normalizeVersion(raw: String): String =
+            raw.trim().removePrefix("v").removePrefix("V").trim()
+
+        fun isNewerVersion(current: String, latest: String): Boolean {
+            val cur = parseSemver(current) ?: return false
+            val lat = parseSemver(latest) ?: return false
+            return compareParsedSemver(lat, cur) > 0
+        }
+
+        fun compareSemver(a: String, b: String): Int {
+            val parsedA = parseSemver(a) ?: return 0
+            val parsedB = parseSemver(b) ?: return 0
+            return compareParsedSemver(parsedA, parsedB)
+        }
+
+        private data class Semver(val numbers: List<Int>, val preRelease: String)
+
+        private fun parseSemver(raw: String): Semver? {
+            val clean = normalizeVersion(raw).substringBefore('+')
+            if (clean.isBlank()) return null
+            val core = clean.substringBefore('-')
+            val pre = clean.substringAfter('-', missingDelimiterValue = "")
+            val rawParts = core.split('.')
+            if (rawParts.isEmpty() || rawParts.any { it.isBlank() || it.toIntOrNull() == null }) {
+                return null
+            }
+            return Semver(rawParts.map { it.toInt() }, pre)
+        }
+
+        private fun compareParsedSemver(a: Semver, b: Semver): Int {
+            val count = maxOf(a.numbers.size, b.numbers.size)
+            for (i in 0 until count) {
+                val va = a.numbers.getOrElse(i) { 0 }
+                val vb = b.numbers.getOrElse(i) { 0 }
+                if (va != vb) return va.compareTo(vb)
+            }
+            if (a.preRelease.isEmpty() && b.preRelease.isEmpty()) return 0
+            if (a.preRelease.isEmpty()) return 1
+            if (b.preRelease.isEmpty()) return -1
+            return a.preRelease.compareTo(b.preRelease, ignoreCase = true)
+        }
+
+        internal fun isVerifiedApkFile(file: File, expectedSize: Long, expectedSha256: String?): Boolean {
+            if (!file.isFile || file.length() <= 0L) return false
+            if (expectedSize > 0L && file.length() != expectedSize) return false
+            if (!expectedSha256.isNullOrBlank()) {
+                val actual = sha256Hex(file)
+                if (!actual.equals(expectedSha256, ignoreCase = true)) return false
+            }
+            return true
+        }
+
+        internal fun sha256Hex(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(16 * 1024)
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        private fun isAllowedDownloadUrl(url: String): Boolean {
+            val parsed = runCatching { URI(url) }.getOrNull() ?: return false
+            val scheme = parsed.scheme?.lowercase() ?: return false
+            val host = parsed.host?.lowercase() ?: return false
+            if (scheme == "https") return true
+            return scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2")
+        }
+
+        private fun sanitizeSegment(raw: String): String =
+            raw.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "latest" }
+
+        private fun defaultApiClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+
+        private fun defaultDownloadClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+}

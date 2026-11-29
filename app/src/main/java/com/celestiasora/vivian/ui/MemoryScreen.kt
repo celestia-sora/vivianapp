@@ -370,7 +370,6 @@ private fun PanelRoundButton(
     }
 }
 
-/** `.memory-list article`: icon, bold category, body, edit button. */
 @Composable
 private fun MemoryRow(memory: MemoryItem, onEdit: () -> Unit, onDelete: () -> Unit) {
     Row(

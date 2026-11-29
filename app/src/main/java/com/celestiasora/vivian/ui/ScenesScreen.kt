@@ -222,7 +222,6 @@ fun ScenesScreen(
     }
 }
 
-/** `.character-preview`: the live backdrop as a soft lavender card. */
 @Composable
 private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?) {
     Box(

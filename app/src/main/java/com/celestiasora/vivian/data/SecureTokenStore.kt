@@ -10,10 +10,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Bearer token storage backed by an Android Keystore AES/GCM key. The token is
- * never written to disk in plaintext and never leaves the device.
- */
 class SecureTokenStore(context: Context) {
 
     private val prefs = context.getSharedPreferences("vivian_secure", Context.MODE_PRIVATE)
@@ -42,8 +38,7 @@ class SecureTokenStore(context: Context) {
             val payload = Base64.encodeToString(cipher.iv + ciphertext, Base64.NO_WRAP)
             prefs.edit().putString(KEY_TOKEN, payload).apply()
         } catch (_: Exception) {
-            // Keystore unavailable (rare). Keep the user signed out instead of
-            // storing a plaintext token.
+            // keystore unavailable: stay signed out instead of storing plaintext
             clear()
         }
     }

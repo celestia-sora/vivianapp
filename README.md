@@ -127,3 +127,38 @@ reply, then the spoken audio. Text chat remains usable if TTS fails.
 - Chat replies arrive at once rather than token-by-token.
 - Conversation history is capped at the server's 50-per-page list; pagination is not wired to the UI.
 - A `release` build still needs your own signing config (`isMinifyEnabled = false` today).
+
+## Release & Self-Update
+
+The app checks `https://api.github.com/repos/celestia-sora/vivianapp/releases/latest` at most once every 24 hours (using `ETag` caching) and supports manual checks in **Settings**.
+
+### 1. Create and back up your release keystore (once)
+
+```bash
+keytool -genkeypair -v -keystore vivian-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias vivian
+```
+
+Back up `vivian-release.jks` and its passwords in multiple safe locations — Android refuses in-place updates if the signing certificate changes. Never commit `.jks` or `keystore.properties` (both are git-ignored).
+
+### 2. Local release build
+
+Copy `keystore.properties.example` to `keystore.properties` (or set `VIVIAN_KEYSTORE_PATH`, `VIVIAN_KEYSTORE_PASSWORD`, `VIVIAN_KEY_ALIAS`, `VIVIAN_KEY_PASSWORD`) and run:
+
+```bash
+./gradlew :app:assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
+```
+
+### 3. Automated GitHub Releases
+
+Configure these repository secrets in GitHub:
+
+- `RELEASE_KEYSTORE_BASE64`: base64-encoded `vivian-release.jks`
+- `RELEASE_KEYSTORE_PASSWORD`: keystore password
+- `RELEASE_KEY_ALIAS`: key alias (e.g. `vivian`)
+- `RELEASE_KEY_PASSWORD`: key password
+
+For every release:
+1. Increment `versionCode` in `app/build.gradle.kts` and set `versionName` (e.g. `"1.0.1"`).
+2. Commit, tag `v1.0.1`, and push (`git push origin main --tags`).
+3. `.github/workflows/release.yml` verifies tag == `versionName`, runs `:app:testDebugUnitTest`, builds & verifies `vivian-v1.0.1.apk`, and publishes the GitHub Release.

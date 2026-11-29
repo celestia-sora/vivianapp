@@ -122,8 +122,6 @@ fun ChatScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val h = rememberH()
-    // Captured once in composition so non-composable callbacks can still
-    // translate their strings (tr() itself requires composition).
     val uiLang = LocalUiLang.current
 
     var micMessage by remember { mutableStateOf<String?>(null) }
@@ -186,7 +184,6 @@ fun ChatScreen(
     }
     val thinking = state.sending || state.transcribing
 
-    // State mapping for the single Orb
     val orbState = when {
         state.recording -> OrbState.Listening
         thinking -> OrbState.Thinking
@@ -194,21 +191,18 @@ fun ChatScreen(
         else -> OrbState.Idle
     }
 
-    // State change haptic: if state != OrbState.Speaking -> h(H.Soft)
     LaunchedEffect(orbState) {
         if (orbState != OrbState.Speaking) {
             h(H.Soft)
         }
     }
 
-    // Vivian starts answering / speaking -> h(H.Light) once
     LaunchedEffect(state.speaking) {
         if (state.speaking) {
             h(H.Light)
         }
     }
 
-    // Error banner haptic
     LaunchedEffect(state.errorBanner) {
         if (state.errorBanner != null) {
             h(H.Error)
@@ -243,7 +237,7 @@ fun ChatScreen(
     )
 
     Box(Modifier.fillMaxSize()) {
-        // Camera is the AR background; the transparent Live2D stage is layered above it.
+        // live camera sits behind the transparent Live2D stage
         if (liveCamera) {
             LiveCameraView(
                 modifier = Modifier.fillMaxSize(),
@@ -266,8 +260,6 @@ fun ChatScreen(
         ) {
             if (!liveCamera) StageBackground(scene = background)
 
-            // The real Live2D model, once a model is synced and active, replaces
-            // the orb placeholder entirely — same layering as the web.
             val stageUrl = remember(state.activeModelId, state.syncedModelPacks) {
                 val modelId = state.activeModelId
                 if (modelId.isNullOrBlank()) return@remember null
@@ -307,7 +299,6 @@ fun ChatScreen(
             }
         }
 
-        // Gradient ดำล่าง (35% height) ให้ตัวหนังสือขาวและ Orb โดดเด่น
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -320,7 +311,6 @@ fun ChatScreen(
                 )
         )
 
-        // brand-menu: opens the floating workspace.
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -345,7 +335,6 @@ fun ChatScreen(
             )
         }
 
-        // error-notice
         state.errorBanner?.let { error ->
             Row(
                 modifier = Modifier
@@ -381,7 +370,7 @@ fun ChatScreen(
             }
         }
 
-        // Overlay Dim: มัวเมื่อเปิด Mini Menu หรือ Chat Composer (วางก่อน Bottom Column เพื่อไม่ให้บังปุ่ม)
+        // dim scrim placed before bottom column so controls stay interactive
         if (animatedDim > 0f) {
             Box(
                 Modifier
@@ -398,7 +387,6 @@ fun ChatScreen(
             )
         }
 
-        // Bottom section: Subtitle + Controls
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -415,7 +403,6 @@ fun ChatScreen(
                 state.messages.lastOrNull { it.role == "assistant" && !it.pending && it.text.isNotBlank() }?.text
             }
 
-            // Subtitle text calculation
             val subtitleText = when {
                 textOpen -> ""
                 state.recording -> trFormat("chat.listening", formatSeconds(state.recordSeconds))
@@ -424,7 +411,6 @@ fun ChatScreen(
                 else -> lastVivianText?.let { cleanSubtitle(it) } ?: ""
             }
 
-            // ซับไตเติ้ล + popup (ไม่มีการ์ด)
             if (subtitleText.isNotBlank()) {
                 Subtitle(
                     text = subtitleText,
@@ -460,7 +446,6 @@ fun ChatScreen(
                 }
             }
 
-            // attachment-preview
             if (state.attachment != null) {
                 val attachment = state.attachment
                 Row(
@@ -499,7 +484,6 @@ fun ChatScreen(
                 }
             }
 
-            // Mini Menu เด้งเมื่อ Double Press — Apple Style Frosted Glass Squircle
             AnimatedVisibility(
                 visible = showMiniMenu,
                 enter = scaleIn(
@@ -540,13 +524,12 @@ fun ChatScreen(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = {} // ป้องกันการกดโดนช่องว่างในบาร์แล้วเมนูปิด
+                            onClick = {} // swallow taps on empty bar space
                         )
                         .padding(horizontal = 9.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1. Text chat button (แป้นพิมพ์)
                     AppleGlassButton(
                         icon = Icons.Rounded.Keyboard,
                         label = tr("chat.type"),
@@ -560,7 +543,6 @@ fun ChatScreen(
                             showMiniMenu = false
                         }
                     )
-                    // 2. Mic toggle (ไมโครโฟน)
                     val micPulse by rememberInfiniteTransition(label = "micPulse").animateFloat(
                         initialValue = 1f,
                         targetValue = 1.06f,
@@ -586,7 +568,6 @@ fun ChatScreen(
                             }
                         }
                     )
-                    // 3. Live camera (เปิดกล้องจริง ไม่ใช่แนบรูปจากแกลเลอรี)
                     AppleGlassButton(
                         icon = Icons.Rounded.PhotoCamera,
                         label = tr("chat.camera"),
@@ -600,7 +581,6 @@ fun ChatScreen(
                             showMiniMenu = false
                         }
                     )
-                    // 4. Settings button -> open main menu
                     AppleGlassButton(
                         icon = Icons.Rounded.Tune,
                         label = tr("chat.mainMenu"),
@@ -613,7 +593,6 @@ fun ChatScreen(
                 }
             }
 
-            // Orb: 1 Press = Do Nothing, Double Press = Open Mini Menu, Press and Hold = Dictation
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -692,7 +671,6 @@ private fun AppleGlassButton(
         label = "pressScale"
     )
 
-    // เหลี่ยมมนแบบ Apple Squircle
     val shape = RoundedCornerShape(15.dp)
 
     Box(
@@ -743,7 +721,6 @@ private fun AppleGlassButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Specular top sheen: แสงสะท้อนกระจกด้านบนแบบ Frosted Glass
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)

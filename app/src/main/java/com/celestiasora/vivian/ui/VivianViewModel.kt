@@ -6,7 +6,10 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.celestiasora.vivian.BuildConfig
 import com.celestiasora.vivian.data.ApiException
+import com.celestiasora.vivian.data.AppReleaseInfo
+import com.celestiasora.vivian.data.AppUpdater
 import com.celestiasora.vivian.data.Attachment
 import com.celestiasora.vivian.data.ChatMessage
 import com.celestiasora.vivian.data.CompanionSnapshot
@@ -20,11 +23,15 @@ import com.celestiasora.vivian.data.Screen
 import com.celestiasora.vivian.data.SecureTokenStore
 import com.celestiasora.vivian.data.SettingsStore
 import com.celestiasora.vivian.data.ThemeMode
+import com.celestiasora.vivian.data.UpdateCheckResult
+import com.celestiasora.vivian.data.UpdateDownloadException
+import com.celestiasora.vivian.data.UpdateErrorKind
 import com.celestiasora.vivian.data.VivianApi
 import com.celestiasora.vivian.media.AudioRecorder
 import com.celestiasora.vivian.media.ImageTools
 import com.celestiasora.vivian.media.SpeechText
 import com.celestiasora.vivian.media.TtsPlayer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -36,11 +43,43 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import java.time.Instant
 import java.util.UUID
 import java.io.File
 
-/** One entry of the status board: `checking`, `ok` or `down` plus a hint line. */
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data class Available(val release: AppReleaseInfo) : UpdateUiState
+    data class Downloading(
+        val release: AppReleaseInfo,
+        val progress: Int,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+    ) : UpdateUiState
+    data class PermissionRequired(
+        val release: AppReleaseInfo,
+        val apkFile: File,
+        val deniedAfterReturn: Boolean = false,
+    ) : UpdateUiState
+    data class ReadyToInstall(
+        val release: AppReleaseInfo,
+        val apkFile: File,
+    ) : UpdateUiState
+    data class Error(
+        val release: AppReleaseInfo?,
+        val kind: UpdateErrorKind,
+        val detail: String? = null,
+    ) : UpdateUiState
+}
+
+enum class UpdateLaunchTarget { UNKNOWN_SOURCES_SETTINGS, INSTALL_APK }
+
+data class UpdateLaunchEvent(
+    val target: UpdateLaunchTarget,
+    val apkFile: File? = null,
+)
+
 data class CloudService(
     val status: String = "checking",
     val detail: String? = null,
@@ -56,7 +95,6 @@ data class AppState(
     val muted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val screen: Screen = Screen.CHAT,
-    // Live status-board probes (Vercel API, Supabase data layer, Cloudflare auth).
     val vercelStatus: CloudService = CloudService(),
     val supabaseStatus: CloudService = CloudService(),
     val cloudflareStatus: CloudService = CloudService(),
@@ -94,7 +132,6 @@ data class AppState(
     val customInstructions: String = "",
     val savingInstructions: Boolean = false,
     val resetting: Boolean = false,
-    // Live2D model packages synced from cloud storage (R2 blobs).
     val models: List<CloudModelPack> = emptyList(),
     val loadingModels: Boolean = false,
     val syncingModelId: String? = null,
@@ -112,6 +149,9 @@ data class AppState(
     val errorBanner: String? = null,
     val lastFailedText: String? = null,
     val toast: String? = null,
+    val checkingUpdates: Boolean = false,
+    val updateState: UpdateUiState = UpdateUiState.Idle,
+    val updateLaunchEvent: UpdateLaunchEvent? = null,
 )
 
 class VivianViewModel(app: Application) : AndroidViewModel(app) {
@@ -119,6 +159,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsStore(app)
     private val tokens = SecureTokenStore(app)
     private val api = VivianApi(settings, tokens)
+    private val updater = AppUpdater(settings)
     private val live2d = Live2dStore(app)
     private val recorder = AudioRecorder(app)
     private val tts = TtsPlayer(app)
@@ -128,8 +169,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private var recordTicker: Job? = null
     private var persistJob: Job? = null
     private var backgroundJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    @Volatile
+    private var activeUpdateCall: Call? = null
 
-    /** Cursor for `/api/conversations`; null means the last page is loaded. */
     private var conversationOffset: Int? = null
 
     private val _state = MutableStateFlow(
@@ -165,9 +208,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { boot() }
     }
 
-    // ------------------------------------------------------------------ boot
-
     private suspend fun boot() {
+        viewModelScope.launch { recoverOrCheckUpdates() }
         val token = tokens.token()
         if (token.isNullOrBlank()) {
             _state.update { it.copy(booting = false) }
@@ -207,18 +249,15 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         } catch (_: Exception) {
-            // Offline: the cached session stays usable.
         }
         try {
             val instructions = withContext(Dispatchers.IO) { api.getCustomInstructions() }
             settings.cachedInstructions = instructions
             _state.update { it.copy(customInstructions = instructions) }
         } catch (_: Exception) {
-            // Keep the last cached instructions.
         }
         try {
-            // Google sign-in arrives through a deep link that cannot carry the
-            // email, so ask vivianAuth who the session belongs to.
+            // google deep link has no email, fetch it from auth
             val user = withContext(Dispatchers.IO) { api.currentUser() }
             val email = user?.email?.trim().orEmpty()
             if (email.isNotBlank() && email != settings.email) {
@@ -231,10 +270,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         } catch (_: Exception) {
-            // Offline: keep the cached account label.
         }
-        // The three warm-up reads are independent; run them together so a cold
-        // start costs one round trip instead of three.
         coroutineScope {
             launch { refreshConversationsInternal() }
             launch { refreshMemoriesInternal() }
@@ -242,8 +278,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             launch { autoSyncActiveModel() }
         }
     }
-
-    // ------------------------------------------------------------------ auth
 
     fun signIn(email: String, password: String) {
         if (_state.value.signingIn) return
@@ -342,7 +376,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             useToken(token)
             return
         }
-        // vivianAuth reports native Google failures as #error=<code>.
         val error = fragment
             .firstOrNull { it.startsWith("error=") }
             ?.substringAfter('=')
@@ -382,6 +415,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     themeMode = it.themeMode,
                     customInstructions = it.customInstructions,
                     booting = false,
+                    checkingUpdates = it.checkingUpdates,
+                    updateState = it.updateState,
+                    updateLaunchEvent = it.updateLaunchEvent,
                 )
             }
         }
@@ -391,7 +427,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         tts.stop()
         recorder.cancel()
         recordTicker?.cancel()
-        // A queued cache write would otherwise restore the signed-out chat.
+        // cancel pending write so it doesn't resurrect the signed-out chat
         persistJob?.cancel()
         tokens.clear()
         settings.clearChat()
@@ -412,8 +448,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
-
-    // ------------------------------------------------------------------ chat
 
     fun updateInput(value: String) = _state.update { it.copy(input = value) }
 
@@ -557,8 +591,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearAttachment() = _state.update { it.copy(attachment = null) }
 
-    // ----------------------------------------------------------------- voice
-
     fun startRecording(): Boolean {
         val current = _state.value
         if (current.recording || current.transcribing || current.sending) return false
@@ -656,8 +688,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopSpeaking() = tts.stop()
 
-    // ---------------------------------------------------------- conversations
-
     fun newConversation() {
         if (_state.value.sending) return
         startNewConversationInternal()
@@ -716,7 +746,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { refreshConversationsInternal() }
     }
 
-    /** Appends the next page of cloud conversations (no-op when exhausted). */
     fun loadMoreConversations() {
         if (conversationOffset == null) return
         viewModelScope.launch { refreshConversationsInternal(loadMore = true) }
@@ -734,10 +763,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 val merged = if (loadMore) {
                     state.conversations + page.items.filterNot { it.id in known }
                 } else {
-                    // The fresh page wins for the entries it contains. Everything
-                    // else is kept: chats started offline or mid-send only exist
-                    // locally, and older cloud pages must not disappear just
-                    // because the list was refreshed.
+                    // keep offline/older pages when refreshing page 0
                     val serverIds = page.items.map { conversation -> conversation.id }.toSet()
                     page.items + state.conversations.filterNot { it.id in serverIds }
                 }
@@ -824,8 +850,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         dismissPreview()
         deleteConversation(id)
     }
-
-    // ---------------------------------------------------------------- memory
 
     fun refreshMemories() {
         viewModelScope.launch { refreshMemoriesInternal() }
@@ -954,8 +978,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------------------------------------------------------------- scenes
-
     fun refreshScenes() {
         viewModelScope.launch { refreshScenesInternal() }
     }
@@ -1075,15 +1097,11 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------------------------------------------------------- live2d models
-
-    /** "Reload model" — refresh panel data on the next chat frame. */
     fun reloadModel() {
         refreshModels()
         _state.update { it.copy(toast = tr("toast.modelReloaded")) }
     }
 
-    /** "Reset position & zoom" — asks the stage to re-fit. */
     fun resetModelPosition() {
         _state.update {
             it.copy(
@@ -1099,8 +1117,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(loadingModels = true) }
             try {
                 val (packs, usage) = withContext(Dispatchers.IO) { api.getModels() }
-                // Older builds indexed packs without expressions/motions;
-                // rebuild those entries from the extracted manifest.
+                // migrate packs indexed by older builds
                 val repaired = withContext(Dispatchers.IO) {
                     val synced = live2d.syncedPacks()
                     synced.forEach { (packId, pack) ->
@@ -1139,7 +1156,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(activeExpressions = next) }
     }
 
-    /** SAF-picked `.zip` import — mirrors the web upload flow end to end. */
     fun uploadModelZip(uri: Uri) {
         if (_state.value.uploadingModel || _state.value.syncingModelId != null) return
         viewModelScope.launch {
@@ -1230,11 +1246,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Unload the active model — clears the local preference (the server write
-     * is best-effort) so the stage falls back to the orb. Useful when a pack
-     * loads badly and the user wants to swap models.
-     */
     fun unloadModel() {
         if (_state.value.activeModelId == null) return
         viewModelScope.launch {
@@ -1244,10 +1255,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Remove the local copy of a pack from this device only — the cloud pack
-     * stays untouched so it can be downloaded again.
-     */
     fun deleteModelFromDevice(packId: String) {
         if (_state.value.syncedModelPacks[packId] == null) return
         viewModelScope.launch {
@@ -1267,10 +1274,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Remove the pack from the cloud account only — files already on this
-     * device stay, so the stage can keep running from the local copy.
-     */
     fun deleteModelFromCloud(packId: String) {
         viewModelScope.launch {
             try {
@@ -1290,13 +1293,11 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Re-send the preference only when the server-side state disagrees. */
     private suspend fun reinstallModelPreference(modelId: String) {
         if (_state.value.activeModelId != modelId) {
             try {
                 withContext(Dispatchers.IO) { api.setModelPreference(modelId) }
             } catch (_: Exception) {
-                // A failed preference write must not fail a finished download.
             }
         }
         settings.activeModelId = modelId
@@ -1319,7 +1320,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Boot warm-up: the active model must exist on this device. */
     private suspend fun autoSyncActiveModel() {
         if (_state.value.token == null || _state.value.syncingModelId != null) return
         val modelId = settings.activeModelId ?: return
@@ -1340,7 +1340,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             downloadPack(packId, pack.name, manifestPath)
             _state.update { it.copy(syncedModelPacks = live2d.syncedPacks()) }
         } catch (_: Exception) {
-            // Offline or server hiccup; the UI shows the pack as missing.
         } finally {
             _state.update { it.copy(syncingModelId = null, modelSyncProgress = 0) }
         }
@@ -1364,7 +1363,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 backgrounds.put(id, bitmap)
                 _background.value = bitmap
             } catch (_: Exception) {
-                // Keep the gradient stage when a scene image cannot load.
             }
         }
     }
@@ -1381,8 +1379,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // -------------------------------------------------------------- settings
-
     fun setLanguage(language: String) {
         if (language !in LANGUAGES) return
         settings.language = language
@@ -1398,13 +1394,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(muted = muted) }
     }
 
-    // ---------------------------------------------------------------- status
-
-    /**
-     * Re-probes the three cloud services for the Status panel: the Vercel API
-     * (and its bearer session), the Supabase-backed data reads, and vivianAuth
-     * on Cloudflare. Any answered HTTP response means "reachable".
-     */
     fun checkCloudStatus() {
         if (_state.value.token == null) return
         _state.update {
@@ -1418,8 +1407,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             coroutineScope {
                 launch {
                     val result = probeService { api.probeApi() }
-                    // The Vercel probe runs with the stored bearer token, so a
-                    // 2xx response also proves the token session is alive.
                     val marked = if (result.status == "ok") result.copy(detail = tr("status.tokenOk")) else result
                     _state.update { it.copy(vercelStatus = marked) }
                 }
@@ -1538,8 +1525,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ------------------------------------------------------------------- ui
-
     fun navigate(screen: Screen) {
         if (screen != Screen.CHAT) tts.stop()
         _state.update { it.copy(screen = screen) }
@@ -1553,6 +1538,242 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeToast() = _state.update { it.copy(toast = null) }
 
     fun dismissAuthError() = _state.update { it.copy(authError = null) }
+
+    private suspend fun recoverOrCheckUpdates() {
+        val app = getApplication<Application>()
+        val updatesDir = AppUpdater.updatesDir(app)
+        val awaitingPermission = settings.awaitingInstallPermission
+        val pending = withContext(Dispatchers.IO) {
+            updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, updatesDir)
+        }
+        if (awaitingPermission) {
+            settings.awaitingInstallPermission = false
+            if (pending != null) {
+                val (release, file) = pending
+                if (AppUpdater.canRequestPackageInstalls(app)) {
+                    _state.update {
+                        it.copy(
+                            updateState = UpdateUiState.ReadyToInstall(release, file),
+                            updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, file),
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(updateState = UpdateUiState.PermissionRequired(release, file, deniedAfterReturn = true))
+                    }
+                }
+                return
+            }
+        }
+        checkForUpdatesInternal(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        if (_state.value.checkingUpdates || _state.value.updateState is UpdateUiState.Downloading) return
+        viewModelScope.launch { checkForUpdatesInternal(manual) }
+    }
+
+    private suspend fun checkForUpdatesInternal(manual: Boolean) {
+        if (manual) _state.update { it.copy(checkingUpdates = true) }
+        val result = withContext(Dispatchers.IO) {
+            updater.checkForUpdate(BuildConfig.VERSION_NAME, manual = manual)
+        }
+        _state.update { current ->
+            when (result) {
+                is UpdateCheckResult.Available -> current.copy(
+                    checkingUpdates = false,
+                    updateState = UpdateUiState.Available(result.release),
+                )
+                UpdateCheckResult.UpToDate -> current.copy(
+                    checkingUpdates = false,
+                    toast = if (manual) tr("toast.upToDate") else current.toast,
+                )
+                UpdateCheckResult.Throttled -> current.copy(checkingUpdates = false)
+                is UpdateCheckResult.Error -> if (manual) {
+                    current.copy(
+                        checkingUpdates = false,
+                        updateState = UpdateUiState.Error(release = null, kind = result.kind, detail = result.detail),
+                    )
+                } else {
+                    current.copy(checkingUpdates = false)
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val release = when (val current = _state.value.updateState) {
+            is UpdateUiState.Available -> current.release
+            is UpdateUiState.Error -> current.release
+            else -> null
+        } ?: return
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    updateState = UpdateUiState.Downloading(
+                        release = release,
+                        progress = -1,
+                        downloadedBytes = 0L,
+                        totalBytes = release.sizeBytes,
+                    )
+                )
+            }
+            try {
+                val updatesDir = AppUpdater.updatesDir(getApplication())
+                val apkFile = withContext(Dispatchers.IO) {
+                    updater.downloadApk(
+                        release = release,
+                        updatesDir = updatesDir,
+                        onProgress = { downloaded, total ->
+                            val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
+                            _state.update { state ->
+                                if (state.updateState is UpdateUiState.Downloading) {
+                                    state.copy(
+                                        updateState = UpdateUiState.Downloading(
+                                            release = release,
+                                            progress = pct,
+                                            downloadedBytes = downloaded,
+                                            totalBytes = total,
+                                        )
+                                    )
+                                } else {
+                                    state
+                                }
+                            }
+                        },
+                        onCallCreated = { activeUpdateCall = it },
+                    )
+                }
+                activeUpdateCall = null
+                proceedToInstall(release, apkFile)
+            } catch (_: CancellationException) {
+                activeUpdateCall = null
+                _state.update { it.copy(updateState = UpdateUiState.Idle) }
+            } catch (error: UpdateDownloadException) {
+                activeUpdateCall = null
+                _state.update {
+                    it.copy(updateState = UpdateUiState.Error(release = release, kind = error.kind, detail = error.message))
+                }
+            } catch (error: Exception) {
+                activeUpdateCall = null
+                _state.update {
+                    it.copy(
+                        updateState = UpdateUiState.Error(
+                            release = release,
+                            kind = UpdateErrorKind.DOWNLOAD_FAILED,
+                            detail = error.message,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun proceedToInstall(release: AppReleaseInfo, apkFile: File) {
+        val app = getApplication<Application>()
+        if (AppUpdater.canRequestPackageInstalls(app)) {
+            _state.update {
+                it.copy(
+                    updateState = UpdateUiState.ReadyToInstall(release, apkFile),
+                    updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apkFile),
+                )
+            }
+        } else {
+            _state.update {
+                it.copy(updateState = UpdateUiState.PermissionRequired(release, apkFile, deniedAfterReturn = false))
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        activeUpdateCall?.cancel()
+        activeUpdateCall = null
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _state.update { it.copy(updateState = UpdateUiState.Idle) }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_state.value.updateState is UpdateUiState.Downloading) {
+            cancelUpdateDownload()
+            return
+        }
+        settings.awaitingInstallPermission = false
+        _state.update { it.copy(updateState = UpdateUiState.Idle) }
+    }
+
+    fun onOpeningInstallSettings() {
+        settings.awaitingInstallPermission = true
+        _state.update {
+            it.copy(updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.UNKNOWN_SOURCES_SETTINGS))
+        }
+    }
+
+    fun launchApkInstaller() {
+        val current = _state.value.updateState
+        val apkFile = when (current) {
+            is UpdateUiState.ReadyToInstall -> current.apkFile
+            is UpdateUiState.PermissionRequired -> current.apkFile
+            else -> return
+        }
+        val release = when (current) {
+            is UpdateUiState.ReadyToInstall -> current.release
+            is UpdateUiState.PermissionRequired -> current.release
+            else -> return
+        }
+        proceedToInstall(release, apkFile)
+    }
+
+    fun onAppResumed() {
+        if (!settings.awaitingInstallPermission) return
+        settings.awaitingInstallPermission = false
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val current = _state.value.updateState
+            val target: Pair<AppReleaseInfo, File>? = when (current) {
+                is UpdateUiState.PermissionRequired -> current.release to current.apkFile
+                else -> withContext(Dispatchers.IO) {
+                    updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, AppUpdater.updatesDir(app))
+                }
+            }
+            if (target == null) return@launch
+            val (release, apkFile) = target
+            if (AppUpdater.canRequestPackageInstalls(app)) {
+                _state.update {
+                    it.copy(
+                        updateState = UpdateUiState.ReadyToInstall(release, apkFile),
+                        updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apkFile),
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(updateState = UpdateUiState.PermissionRequired(release, apkFile, deniedAfterReturn = true))
+                }
+            }
+        }
+    }
+
+    fun consumeUpdateLaunchEvent() = _state.update { it.copy(updateLaunchEvent = null) }
+
+    fun reportInstallLaunchFailed(message: String) {
+        val current = _state.value.updateState
+        val release = when (current) {
+            is UpdateUiState.ReadyToInstall -> current.release
+            is UpdateUiState.PermissionRequired -> current.release
+            else -> null
+        }
+        _state.update {
+            it.copy(
+                updateState = UpdateUiState.Error(
+                    release = release,
+                    kind = UpdateErrorKind.DOWNLOAD_FAILED,
+                    detail = message,
+                )
+            )
+        }
+    }
 
     private fun persist() {
         val snapshot = _state.value
@@ -1573,7 +1794,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** Interface strings for the current app language (non-composable). */
     private fun tr(key: String): String = stringFor(uiLangFor(_state.value.language), key)
 
     private fun trf(key: String, vararg args: Any): String =
@@ -1584,11 +1804,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         else -> tr("toast.genericError")
     }
 
-    /**
-     * Central session guard: a 401 from any endpoint means the stored bearer is
-     * dead, so every caller must drop to the login screen instead of showing a
-     * generic toast and leaving a broken session in place.
-     */
+    // 401 means dead bearer -> drop to login
     private fun signOutIfAuth(error: Throwable): Boolean {
         if (error is ApiException && error.status == 401) {
             forceSignOut(error.message)
@@ -1600,6 +1816,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private fun parseTheme(raw: String): ThemeMode = runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.DARK)
 
     override fun onCleared() {
+        activeUpdateCall?.cancel()
+        updateDownloadJob?.cancel()
         tts.release()
         recorder.cancel()
         recordTicker?.cancel()

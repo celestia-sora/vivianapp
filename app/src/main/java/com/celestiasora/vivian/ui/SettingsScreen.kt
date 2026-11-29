@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.celestiasora.vivian.BuildConfig
 import com.celestiasora.vivian.ui.theme.Accent
 import com.celestiasora.vivian.ui.theme.BorderInkSoft
 import com.celestiasora.vivian.ui.theme.DangerInk
@@ -65,6 +66,7 @@ fun SettingsScreen(
     onMuted: (Boolean) -> Unit,
     onSaveInstructions: (String) -> Unit,
     onSetBaseUrl: (String) -> Unit,
+    onCheckUpdates: () -> Unit,
     onReset: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -253,6 +255,40 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "updates") {
+                Section(tr("set.updates")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = trFormat("set.versionLabel", BuildConfig.VERSION_NAME),
+                            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkSoft),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x14241329))
+                                .clickable(enabled = !state.checkingUpdates) { onCheckUpdates() }
+                                .padding(horizontal = 13.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (state.checkingUpdates) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Ink,
+                                )
+                            } else {
+                                Text(
+                                    text = tr("set.checkUpdates"),
+                                    style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "danger") {
                 Section(tr("set.resetSection")) {
                     Text(
@@ -307,7 +343,7 @@ fun SettingsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "Vivian for Android · 1.0.0",
+                        text = "Vivian for Android · ${BuildConfig.VERSION_NAME}",
                         style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft.copy(alpha = 0.7f)),
                     )
                     Text(

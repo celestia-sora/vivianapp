@@ -15,7 +15,6 @@ object ImageTools {
 
     data class PreparedImage(val dataUrl: String, val preview: ImageBitmap, val bytes: Int)
 
-    /** Decode, orient, downscale and JPEG-compress a picked photo for /api/chat. */
     fun prepareChatImage(context: Context, uri: Uri, maxDimension: Int = 1280): PreparedImage? {
         return try {
             val bitmap = decodeOriented(context, uri, maxDimension) ?: return null
@@ -36,12 +35,6 @@ object ImageTools {
         }
     }
 
-    /**
-     * Reads a picked image for `/api/scenes`. Supported formats are uploaded
-     * byte-for-byte (the server stores the original), while HEIC/GIF or a file
-     * whose declared MIME type does not match its bytes is re-encoded to JPEG
-     * so the upload cannot be rejected for using an unsupported type.
-     */
     fun readForUpload(context: Context, uri: Uri, maxBytes: Int = SCENE_MAX_BYTES): Triple<ByteArray, String, String>? {
         return try {
             val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
@@ -89,7 +82,6 @@ object ImageTools {
         return output.toByteArray()
     }
 
-    /** Decode with EXIF orientation applied and the longest edge capped. */
     private fun decodeOriented(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -128,7 +120,7 @@ object ImageTools {
         return bitmap
     }
 
-    /** Magic-byte detection; the declared MIME type is not always truthful. */
+    // sniff magic bytes since declared mime can lie
     private fun sniffMime(bytes: ByteArray): String? {
         fun at(offset: Int, vararg value: Int): Boolean =
             bytes.size >= offset + value.size && value.indices.all { bytes[offset + it] == value[it].toByte() }
@@ -161,7 +153,7 @@ object ImageTools {
         else -> "jpg"
     }
 
-    /** Mirrors `SCENE_MAX_BYTES` in the API (`lib/scenes.ts`). */
+    // matches lib/scenes.ts SCENE_MAX_BYTES
     private const val SCENE_MAX_BYTES = 8 * 1024 * 1024
     private val SCENE_MIME_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/avif")
 }

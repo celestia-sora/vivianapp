@@ -110,11 +110,11 @@ fun rememberH(): (H) -> Unit {
 
 enum class OrbState { Idle, Listening, Thinking, Speaking }
 
-private val C1 = Color(0xFFFFC6E9)   // ชมพูหวาน
-private val C2 = Color(0xFFEBB1FF)   // ม่วงอ่อน
-private val C3 = Color(0xFFD1F2FF)   // ฟ้าใส
-private val C4 = Color(0xFFFFE0E0)   // ชมพูนม
-private val C5 = Color(0xFFDADAFF)   // ม่วงลาเวนเดอร์
+private val C1 = Color(0xFFFFC6E9)
+private val C2 = Color(0xFFEBB1FF)
+private val C3 = Color(0xFFD1F2FF)
+private val C4 = Color(0xFFFFE0E0)
+private val C5 = Color(0xFFDADAFF)
 
 @Composable
 fun Orb(
@@ -142,7 +142,6 @@ fun Orb(
         animationSpec = infiniteRepeatable(tween(1900, easing = EaseInOut), RepeatMode.Reverse),
         label = "breathe"
     )
-    // Blob orbit angle — faster when Thinking
     val thinkingSpeed = if (state == OrbState.Thinking) 1100 else 4600
     val angle by t.animateFloat(
         initialValue = 0f,
@@ -157,16 +156,13 @@ fun Orb(
         label = "shimmer"
     )
 
-    // Base scale ตาม state:
-    // ตอนพูด (Speaking) หรือ Idle ให้อยู่เฉยๆ หายใจปกติ (breathe) — ไม่ขยายขึ้นลงตามเสียงพูด
-    // ขยายตามเสียงเฉพาะตอน Listening (คนพูดเข้าไมค์)
+    // only react to mic level while listening; idle/speaking just breathe
     val scale = when (state) {
         OrbState.Idle, OrbState.Speaking -> breathe
         OrbState.Listening               -> 1f + level.coerceIn(0f, 1f) * 0.40f
         OrbState.Thinking                -> 1.02f
     }
 
-    // Effect ย่อตัวเด้งนุ่มๆ ตอนกดนิ้วลงบน Orb
     val pressScaleTarget = if (isPressed) 0.88f else 1f
     val pressScale by animateFloatAsState(
         targetValue = pressScaleTarget,
@@ -195,29 +191,22 @@ fun Orb(
         OrbState.Thinking                -> 0.9f * shimmer
     }
 
-    // travel radius สำหรับ blob orbit (ใช้ใน Canvas)
-    val travel = size * 0.22f
-
     Box(
         modifier = modifier
             .size(size * 2.4f)
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    // Wait for first finger down
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
 
-                    // Wait up to longPress timeout to see if they release early
                     val releasedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         waitForUpOrCancellation()
                     }
 
                     if (releasedEarly == null) {
-                        // ── PRESS AND HOLD → DICTATION ──
                         down.consume()
                         currentOnStartDictation()
 
-                        // Wait for finger release, consuming all move events along the way
                         var released = false
                         while (!released) {
                             val event = awaitPointerEvent()
@@ -226,11 +215,9 @@ fun Orb(
                         }
                         isPressed = false
                         currentOnStopDictation()
-
                     } else {
                         isPressed = false
                         if (!releasedEarly.isConsumed) {
-                            // ── CHECK FOR DOUBLE PRESS ──
                             val secondDown = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
                                 awaitFirstDown(requireUnconsumed = false)
                             }
@@ -244,14 +231,12 @@ fun Orb(
                                     currentOnDoublePress()
                                 }
                             }
-                            // Single press → do nothing
                         }
                     }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        // ── Soft outer glow halo ──
         Canvas(
             modifier = Modifier
                 .size(size * 2.2f)
@@ -275,7 +260,7 @@ fun Orb(
             )
         }
 
-        // ── Orb core: native BlurMaskFilter blobs (no square artifacts) ──
+        // BlurMaskFilter avoids square clipping artifacts
         Canvas(
             modifier = Modifier
                 .size(size)
@@ -295,7 +280,7 @@ fun Orb(
             val cx = w / 2f
             val cy = w / 2f
             val r = w / 2f
-            val t = w * 0.22f   // travel radius
+            val t = w * 0.22f
 
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
@@ -314,14 +299,12 @@ fun Orb(
                         )
                     }
 
-                // 5 blobs หมุน orbit — ใช้ BlurMaskFilter จริง ไม่มี square
                 nc.drawCircle(cx + cos(angle) * t,                        cy + sin(angle) * t,                        r * 0.72f, blobPaint(C1, r * 0.48f, 220))
                 nc.drawCircle(cx + cos(angle + 1.257f) * t,               cy + sin(angle + 1.257f) * t,               r * 0.68f, blobPaint(C2, r * 0.45f, 210))
                 nc.drawCircle(cx + cos(angle + 2.513f) * t,               cy + sin(angle + 2.513f) * t,               r * 0.65f, blobPaint(C3, r * 0.42f, 200))
                 nc.drawCircle(cx + cos(angle + 3.770f) * t,               cy + sin(angle + 3.770f) * t,               r * 0.62f, blobPaint(C4, r * 0.40f, 195))
                 nc.drawCircle(cx + cos(angle + 5.027f) * t * 0.75f,       cy + sin(angle + 5.027f) * t * 0.75f,       r * 0.60f, blobPaint(C5, r * 0.38f, 190))
 
-                // Central white luminous flare
                 nc.drawCircle(cx, cy, r * 0.38f,
                     android.graphics.Paint().apply {
                         isAntiAlias = true
@@ -330,7 +313,6 @@ fun Orb(
                     }
                 )
 
-                // Specular highlight (top-left)
                 nc.drawCircle(cx * 0.65f, cy * 0.55f, r * 0.28f,
                     android.graphics.Paint().apply {
                         isAntiAlias = true
@@ -340,7 +322,6 @@ fun Orb(
                 )
             }
 
-            // Glass rim
             drawCircle(
                 brush = Brush.linearGradient(
                     colors = listOf(
