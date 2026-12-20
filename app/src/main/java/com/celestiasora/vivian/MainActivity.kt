@@ -8,6 +8,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -18,7 +19,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.celestiasora.vivian.data.AppUpdater
-import com.celestiasora.vivian.ui.LoginScreen
+import com.celestiasora.vivian.data.ThemeMode
+import com.celestiasora.vivian.ui.NativeLoginScreen
 import com.celestiasora.vivian.ui.MainShell
 import com.celestiasora.vivian.ui.rememberNativeAppLanguage
 import com.celestiasora.vivian.ui.UpdateDialog
@@ -86,16 +88,17 @@ private fun Root(vm: VivianViewModel) {
     ) {
         VivianTheme(state.themeMode) {
         val view = LocalView.current
-        // light-only UI, keep dark system bar icons
+        val darkSignIn = state.token == null && (state.themeMode == ThemeMode.DARK ||
+            (state.themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme()))
         SideEffect {
             val window = (view.context as Activity).window
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = true
-            controller.isAppearanceLightNavigationBars = true
+            controller.isAppearanceLightStatusBars = !darkSignIn
+            controller.isAppearanceLightNavigationBars = !darkSignIn
         }
 
         if (state.token == null) {
-            LoginScreen(
+            NativeLoginScreen(
                 state = state,
                 onSignIn = vm::signIn,
                 onSignUp = vm::signUp,
