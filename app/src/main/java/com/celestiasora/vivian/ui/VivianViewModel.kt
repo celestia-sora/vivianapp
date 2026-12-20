@@ -532,6 +532,15 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                         imageDataUrl = attachment?.dataUrl,
                     )
                 }
+                if (_state.value.token != current.token) return@launch
+                if (_state.value.conversationId != conversationId) {
+                    _state.update { state ->
+                        state.copy(sending = false, cloudIds = state.cloudIds + conversationId,
+                            conversations = upsertConversation(state.conversations, conversationId, title))
+                    }
+                    persist()
+                    return@launch
+                }
                 _state.update { state ->
                     val replaced = state.messages.map { message ->
                         if (message.id == assistantMessageId) {
@@ -556,8 +565,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 persist()
                 speak(result.text)
             } catch (error: Exception) {
-                if (signOutIfAuth(error)) return@launch
-                if (_state.value.conversationId == conversationId) failedTurn = turn
+                if (_state.value.token != current.token || signOutIfAuth(error)) return@launch
+                if (_state.value.conversationId != conversationId) {
+                    _state.update { it.copy(sending = false) }
+                    return@launch
+                }
+                failedTurn = turn
                 _state.update { state ->
                     state.copy(
                         messages = state.messages

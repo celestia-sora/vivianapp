@@ -144,7 +144,7 @@ private fun uiText(en: String, th: String, ja: String, ko: String, zh: String): 
     UiLang.ZH -> zh
 }
 
-private data class SendFlight(val id: String, val from: Rect, val text: String, val photo: ImageBitmap?)
+private data class SendFlight(val id: String, val conversationId: String, val from: Rect, val text: String, val photo: ImageBitmap?)
 private class ChatBounds { var composer: Rect? = null; var root = androidx.compose.ui.geometry.Offset.Zero }
 
 /** Native chat only. Companion owns the camera and its existing full-screen presentation. */
@@ -208,7 +208,7 @@ internal fun NativeChatContent(
             photos[id] = photo
         }
         destination = null
-        flight = if (motion && origin != null) SendFlight(id, origin, caption, photo) else null
+        flight = if (motion && origin != null) SendFlight(id, state.conversationId, origin, caption, photo) else null
         listState.requestScrollToItem(0)
     }
     val wasRecording by rememberUpdatedState(state.recording)
@@ -230,7 +230,10 @@ internal fun NativeChatContent(
     }
 
     val flightId = flight?.id
-    val hasTarget = flightId != null && state.messages.any { it.id == flightId }
+    val hasTarget = flight?.let { active ->
+        (active.conversationId.isBlank() || active.conversationId == state.conversationId) &&
+            !state.loadingMessages && state.messages.any { it.id == active.id }
+    } == true
     LaunchedEffect(flightId, hasTarget, motion) {
         if (flightId != null && (!hasTarget || !motion)) flight = null
     }
