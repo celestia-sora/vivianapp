@@ -837,38 +837,72 @@ internal fun LiveCameraView(
     onCaptureReady: (() -> Unit) -> Unit,
     onCaptureComplete: (Uri) -> Unit,
     onError: (String) -> Unit,
+    cornerRadius: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val executor = remember { ContextCompat.getMainExecutor(context) }
-    val previewView = remember { PreviewView(context).apply {
+    val executor = remember(context) { ContextCompat.getMainExecutor(context) }
+    val radius = with(androidx.compose.ui.platform.LocalDensity.current) { cornerRadius.toPx() }
+    val ready by androidx.compose.runtime.rememberUpdatedState(onCaptureReady)
+    val complete by androidx.compose.runtime.rememberUpdatedState(onCaptureComplete)
+    val failed by androidx.compose.runtime.rememberUpdatedState(onError)
+    val previewView = remember(context) { PreviewView(context).apply {
         scaleType = PreviewView.ScaleType.FILL_CENTER
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
     } }
-    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
 
-    AndroidView(factory = { previewView }, modifier = modifier)
-    LaunchedEffect(previewView, lifecycleOwner) {
-        val provider = ProcessCameraProvider.getInstance(context).get()
-        try {
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-            provider.unbindAll()
-            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
-            onCaptureReady {
-                val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-                val file = File(dir, "live-${System.currentTimeMillis()}.jpg")
-                val output = ImageCapture.OutputFileOptions.Builder(file).build()
-                imageCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                        onCaptureComplete(Uri.fromFile(file))
-                    }
-                    override fun onError(exception: ImageCaptureException) { onError(exception.message ?: "Camera capture failed") }
-                })
+    AndroidView(factory = { previewView }, modifier = modifier, update = { view ->
+        view.clipToOutline = radius > 0f
+        if (radius > 0f) view.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radius)
             }
-        } catch (error: Exception) { onError(error.message ?: "Unable to open camera") }
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } }
+        }
+    })
+    androidx.compose.runtime.DisposableEffect(previewView, lifecycleOwner) {
+        var active = true
+        var owner: ProcessCameraProvider? = null
+        var boundPreview: Preview? = null
+        var boundCapture: ImageCapture? = null
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            if (active) try {
+                val provider = future.get() // Already completed: never waits on the UI thread.
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val imageCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                owner = provider
+                boundPreview = preview
+                boundCapture = imageCapture
+                ready {
+                    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                    val file = File.createTempFile("vivian-live-", ".jpg", dir)
+                    val output = ImageCapture.OutputFileOptions.Builder(file).build()
+                    try {
+                        imageCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
+                            override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                                if (active) complete(Uri.fromFile(file)) else file.delete()
+                            }
+                            override fun onError(exception: ImageCaptureException) {
+                                file.delete()
+                                if (active) failed(exception.localizedMessage ?: "Camera capture failed")
+                            }
+                        })
+                    } catch (_: Exception) {
+                        file.delete()
+                        if (active) failed("Camera capture failed")
+                    }
+                }
+            } catch (error: Exception) {
+                failed(error.localizedMessage ?: "Unable to open camera")
+            }
+        }, executor)
+        onDispose {
+            active = false
+            val preview = boundPreview
+            val capture = boundCapture
+            if (preview != null && capture != null) owner?.unbind(preview, capture)
+        }
     }
 }
 

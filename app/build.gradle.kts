@@ -24,7 +24,8 @@ val hasReleaseSigning = releaseStorePath.isNotBlank() &&
     releaseKeyPassword.isNotBlank()
 
 val runSyntheticUi = providers.gradleProperty("vivianSyntheticUi").orNull == "true"
-require(!runSyntheticUi || providers.gradleProperty("vivianPreview").orNull != "true") {
+val runPreview = providers.gradleProperty("vivianPreview").orNull == "true"
+require(!runSyntheticUi || !runPreview) {
     "Synthetic QA and Vivian preview are separate packages; choose one."
 }
 
@@ -34,12 +35,17 @@ android {
             kotlin.directories.add("src/syntheticUi/java")
             manifest.srcFile("src/syntheticUi/AndroidManifest.xml")
         }
+    } else if (runPreview) {
+        sourceSets.getByName("debug").apply {
+            kotlin.directories.add("src/companionPreview/java")
+            manifest.srcFile("src/companionPreview/AndroidManifest.xml")
+        }
     }
     namespace = "com.celestiasora.vivian"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = if (providers.gradleProperty("vivianPreview").orNull == "true") "com.celestiasora.vivian.preview" else "com.celestiasora.vivian"
+        applicationId = if (runPreview) "com.celestiasora.vivian.preview" else "com.celestiasora.vivian"
         minSdk = 26
         targetSdk = 37
         versionCode = 3
@@ -84,6 +90,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (runPreview) variant.enable = false
     }
 }
 
