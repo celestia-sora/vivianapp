@@ -89,7 +89,20 @@ class SyntheticUiHost : ComponentActivity() {
                                 ))
                             }
                             "shell" -> {
-                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                val screen = if (settings) Screen.SETTINGS else when (tab) {
+                                    VivianDockTab.CHAT -> Screen.CHAT
+                                    VivianDockTab.COMPANION -> Screen.COMPANION
+                                    VivianDockTab.MORE -> Screen.MENU
+                                }
+                                VivianDockFrame(screen, theme, onNavigate = { target ->
+                                    tab = when (target) {
+                                        Screen.CHAT -> VivianDockTab.CHAT
+                                        Screen.COMPANION -> VivianDockTab.COMPANION
+                                        else -> VivianDockTab.MORE
+                                    }
+                                    settings = false
+                                    nav.incrementAndGet()
+                                }) {
                                     if (settings) {
                                         VivianWebSettingsHome(state, onBack = { settings = false },
                                             onOpenDrawer = {}, onThemeChange = { theme = it; themeChanges.incrementAndGet() },
@@ -99,13 +112,11 @@ class SyntheticUiHost : ComponentActivity() {
                                     } else if (tab == VivianDockTab.MORE) {
                                         VivianWebMore(theme, {}, { settings = it == Screen.SETTINGS }, {})
                                     } else {
-                                        Text("Fixture: " + tab.name, Modifier.align(Alignment.Center))
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text("Fixture: " + tab.name)
+                                        }
                                     }
                                 }
-
-                                VivianTouchDock(tab, theme == ThemeMode.DARK, false, listOf("Chat","Companion","More"), {
-                                    tab = it; settings = false; nav.incrementAndGet()
-                                })
                             }
                             else -> Text("Unknown fixture")
                         }

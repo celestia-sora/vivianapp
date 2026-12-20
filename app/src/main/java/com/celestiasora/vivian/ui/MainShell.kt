@@ -157,7 +157,7 @@ fun MainShell(
         })
     }
 
-    val showPanel = state.screen != Screen.CHAT && state.screen != Screen.COMPANION
+    val showPanel = state.screen !in setOf(Screen.CHAT, Screen.COMPANION, Screen.MENU)
     val animatedDim by animateFloatAsState(
         targetValue = if (showPanel) 0.3f else 0f,
         animationSpec = tween(250),
@@ -175,19 +175,23 @@ fun MainShell(
             scene = background,
         ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { historyOpen = true })
 
+        else if (state.screen == Screen.MENU) VivianWebMore(
+            onOpenDrawer = { historyOpen = true },
+            themeMode = state.themeMode,
+            onNavigate = { showPersonality = false; vm.navigate(it) },
+            onPersonality = { showPersonality = true; vm.navigate(Screen.SETTINGS) },
+        )
+
         if (animatedDim > 0f) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = animatedDim))
-                    .clickable(
+                    .then(if (showPanel) Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {
-                            if (state.screen == Screen.MENU) vm.navigate(Screen.CHAT)
-                            else vm.navigate(Screen.MENU)
-                        }
-                    )
+                        onClick = { vm.navigate(Screen.MENU) },
+                    ) else Modifier)
             )
         }
 
@@ -201,14 +205,7 @@ fun MainShell(
             exit = scaleOut(targetScale = 0.9f) + fadeOut(),
         ) {
             when (state.screen) {
-                Screen.MENU -> {
-                    VivianWebMore(
-                        onOpenDrawer = { historyOpen = true },
-                        themeMode = state.themeMode,
-                        onNavigate = { showPersonality = false; vm.navigate(it) },
-                        onPersonality = { showPersonality = true; vm.navigate(Screen.SETTINGS) },
-                    )
-                }
+                Screen.MENU -> Unit
 
                 Screen.CONVERSATIONS -> PanelSurface {
                     ConversationsPanel(
