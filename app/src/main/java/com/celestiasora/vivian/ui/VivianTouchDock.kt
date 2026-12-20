@@ -41,7 +41,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal object DockDrag {
@@ -61,9 +64,23 @@ internal object DockDrag {
         return (position + deltaPx / stepPx).coerceIn(0f, LAST)
     }
 
+    fun begin(contactPx: Float, position: Float, cellPx: Float, stepPx: Float): Float {
+        if (!contactPx.isFinite() || !position.isFinite() || stepPx <= 0f || !stepPx.isFinite()) return position.coerceIn(0f, LAST)
+        val touched = ((contactPx - cellPx / 2f) / stepPx)
+        val grabbedHighlight = abs(contactPx - (position * stepPx + cellPx / 2f)) <= cellPx / 2f
+        return (if (grabbedHighlight) position else touched).coerceIn(0f, LAST)
+    }
+
+    fun release(position: Float, tabsPerSecond: Float, fallback: Int): Int {
+        val projected = if (tabsPerSecond.isFinite()) (tabsPerSecond * .10f).coerceIn(-.42f, .42f) else 0f
+        return settle(position + projected, fallback)
+    }
+
     fun settle(position: Float, fallback: Int): Int =
         if (position.isFinite()) position.coerceIn(0f, LAST).roundToInt() else fallback.coerceIn(0, LAST.toInt())
 }
+
+private data class DockRelease(val position: Float, val speed: Float)
 
 internal enum class VivianDockTab { CHAT, COMPANION, MORE }
 
@@ -84,12 +101,13 @@ internal fun VivianTouchDock(
     val activeIndex by rememberUpdatedState(active.ordinal)
     val animated = remember { Animatable(active.ordinal.toFloat()) }
     var dragged by remember { mutableStateOf<Float?>(null) }
-    var releasePosition by remember { mutableStateOf<Float?>(null) }
+    var release by remember { mutableStateOf<DockRelease?>(null) }
     val cellWidth = if (expanded) 56.dp else 66.dp
     val cellHeight = if (expanded) 52.dp else 44.dp
     val gap = if (expanded) 8.dp else 14.dp
     val step = if (expanded) cellHeight + gap else cellWidth + gap
     val stepPx = with(LocalDensity.current) { step.toPx() }
+    val cellPx = with(LocalDensity.current) { (if (expanded) cellHeight else cellWidth).toPx() }
     val trackWidth = if (expanded) cellWidth else cellWidth * tabs.size + gap * (tabs.size - 1)
     val trackHeight = if (expanded) cellHeight * tabs.size + gap * (tabs.size - 1) else cellHeight
     val base = if (dark) Color(0xFF19191B) else Color(0xFFFFF6FA)
@@ -99,9 +117,12 @@ internal fun VivianTouchDock(
 
     LaunchedEffect(active, dragged != null) {
         if (dragged != null) return@LaunchedEffect
-        releasePosition?.let { animated.snapTo(it) }
-        releasePosition = null
-        animated.animateTo(active.ordinal.toFloat(), spring(dampingRatio = .76f, stiffness = 375f))
+        val handoff = release
+        val momentum = handoff?.speed ?: animated.velocity
+        handoff?.let { animated.snapTo(it.position) }
+        release = null
+        animated.animateTo(active.ordinal.toFloat(), spring(dampingRatio = .84f, stiffness = 450f),
+            initialVelocity = momentum)
     }
 
     fun navigate(index: Int) {
@@ -110,18 +131,26 @@ internal fun VivianTouchDock(
         latestSelect(tabs[index])
     }
 
-    val dragModifier = Modifier.pointerInput(expanded, stepPx) {
-        fun begin() {
-            dragged = releasePosition ?: animated.value
-            releasePosition = null
-        }
-        fun move(delta: Float) {
+    val dragModifier = Modifier.pointerInput(expanded, stepPx, cellPx) {
+        var tracking = VelocityTracker()
+        fun begin() { tracking = VelocityTracker() }
+        fun move(change: PointerInputChange, delta: Float) {
+            if (dragged == null) {
+                val contact = (if (expanded) change.position.y else change.position.x) - delta
+                dragged = DockDrag.begin(contact, release?.position ?: animated.value, cellPx, stepPx)
+                release = null
+            }
+            tracking.addPosition(change.uptimeMillis, change.position)
             dragged = DockDrag.move(dragged ?: activeIndex.toFloat(), delta, stepPx)
         }
         fun finish(commit: Boolean) {
             val end = dragged ?: return
-            releasePosition = end
-            if (commit) navigate(DockDrag.settle(end, activeIndex))
+            val velocity = tracking.calculateVelocity()
+            val speed = ((if (expanded) velocity.y else velocity.x) / stepPx)
+                .takeIf { it.isFinite() }?.coerceIn(-8f, 8f) ?: 0f
+            val momentum = if (commit) speed else 0f
+            release = DockRelease(end, momentum)
+            if (commit) navigate(DockDrag.release(end, momentum, activeIndex))
             dragged = null
         }
         if (expanded) {
@@ -129,13 +158,13 @@ internal fun VivianTouchDock(
                 onDragStart = { begin() },
                 onDragCancel = { finish(false) },
                 onDragEnd = { finish(true) },
-            ) { change, amount -> change.consume(); move(amount) }
+            ) { change, amount -> change.consume(); move(change, amount) }
         } else {
             detectHorizontalDragGestures(
                 onDragStart = { begin() },
                 onDragCancel = { finish(false) },
                 onDragEnd = { finish(true) },
-            ) { change, amount -> change.consume(); move(amount) }
+            ) { change, amount -> change.consume(); move(change, amount) }
         }
     }
 
@@ -160,7 +189,7 @@ internal fun VivianTouchDock(
     else Modifier.fillMaxWidth().navigationBarsPadding().height(60.dp)
     Box(modifier.background(base).then(container), contentAlignment = if (expanded) Alignment.TopCenter else Alignment.Center) {
         Box(Modifier.size(trackWidth, trackHeight).then(dragModifier).selectableGroup()) {
-            val position = (dragged ?: releasePosition ?: animated.value).coerceIn(0f, 2f)
+            val position = (dragged ?: release?.position ?: animated.value).coerceIn(0f, 2f)
             val offset = step * position
             Box(
                 Modifier.offset(x = if (expanded) 0.dp else offset, y = if (expanded) offset else 0.dp)

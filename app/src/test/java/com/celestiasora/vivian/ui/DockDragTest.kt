@@ -16,6 +16,18 @@ class DockDragTest {
         assertEquals(1, DockDrag.settle(DockDrag.move(2f, -50f, 80f), 2))
     }
 
+    @Test fun grabsCurrentPuckWithoutJumpButCanStartAtAnotherTab() {
+        assertEquals(0.3f, DockDrag.begin(45f, .3f, 66f, 80f), .001f)
+        assertEquals(2f, DockDrag.begin(193f, .3f, 66f, 80f), .001f)
+    }
+
+    @Test fun releaseProjectsMomentumWithoutUnlimitedSkips() {
+        assertEquals(1, DockDrag.release(.38f, 3f, 0))
+        assertEquals(0, DockDrag.release(.38f, 0f, 0))
+        assertEquals(0, DockDrag.release(0f, 50f, 0))
+        assertEquals(1, DockDrag.release(1.63f, -4f, 2))
+    }
+
     @Test fun ignoresInvalidInputsWithoutNavigatingOutsideTabs() {
         assertEquals(1f, DockDrag.move(1f, 50f, 0f), .001f)
         assertEquals(2, DockDrag.settle(Float.NaN, 3))
