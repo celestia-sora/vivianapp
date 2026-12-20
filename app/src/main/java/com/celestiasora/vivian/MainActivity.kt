@@ -88,13 +88,13 @@ private fun Root(vm: VivianViewModel) {
     ) {
         VivianTheme(state.themeMode) {
         val view = LocalView.current
-        val darkSignIn = state.token == null && (state.themeMode == ThemeMode.DARK ||
-            (state.themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme()))
+        val darkSurface = state.themeMode == ThemeMode.DARK ||
+            (state.themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
         SideEffect {
             val window = (view.context as Activity).window
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !darkSignIn
-            controller.isAppearanceLightNavigationBars = !darkSignIn
+            controller.isAppearanceLightStatusBars = !darkSurface
+            controller.isAppearanceLightNavigationBars = !darkSurface
         }
 
         if (state.token == null) {

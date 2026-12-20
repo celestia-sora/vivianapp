@@ -154,6 +154,7 @@ data class AppState(
     val lastFailedText: String? = null,
     val toast: String? = null,
     val checkingUpdates: Boolean = false,
+    val lastManualCheckCurrent: Boolean = false,
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val updateLaunchEvent: UpdateLaunchEvent? = null,
 )
@@ -1613,7 +1614,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             if (manual) _state.update { it.copy(updateState = UpdateUiState.Error(null, blocked, null)) }
             return
         }
-        _state.update { it.copy(checkingUpdates = true) }
+        _state.update { it.copy(checkingUpdates = true, lastManualCheckCurrent = if (manual) false else it.lastManualCheckCurrent) }
         val result = try {
             withContext(Dispatchers.IO) {
                 traceUpdate("Vivian.UpdateCheck.io") {
@@ -1635,11 +1636,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             when (result) {
                 is UpdateCheckResult.Available -> current.copy(
                     checkingUpdates = false,
+                    lastManualCheckCurrent = false,
                     updateState = UpdateUiState.Available(result.release),
                 )
                 UpdateCheckResult.UpToDate -> current.copy(
                     checkingUpdates = false,
-                    toast = if (manual) tr("toast.upToDate") else current.toast,
+                    lastManualCheckCurrent = manual || current.lastManualCheckCurrent,
                 )
                 UpdateCheckResult.Throttled -> current.copy(checkingUpdates = false)
                 is UpdateCheckResult.Error -> if (manual) {

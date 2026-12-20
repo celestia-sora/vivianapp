@@ -16,7 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -138,7 +140,16 @@ internal fun VivianWebSettingsHome(
                         if (state.checkingUpdates) CircularProgressIndicator(Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
                         else WebIcon(WebGlyph.Refresh, palette.muted, Modifier.size(18.dp))
                     })
-                    WebSettingsHelp(trFormat("set.versionLabel", BuildConfig.VERSION_NAME), palette)
+                    Text(
+                        text = when {
+                            state.checkingUpdates -> webCopy("Checking GitHub…", "กำลังตรวจ GitHub…", "GitHub を確認中…", "GitHub 확인 중…", "正在检查 GitHub…")
+                            state.lastManualCheckCurrent -> tr("toast.upToDate")
+                            else -> trFormat("set.versionLabel", BuildConfig.VERSION_NAME)
+                        },
+                        modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 7.dp)
+                            .testTag("vivian-update-feedback").semantics { liveRegion = LiveRegionMode.Polite },
+                        style = webType(14, if (state.lastManualCheckCurrent) palette.accent else palette.muted),
+                    )
                 }
             }
             if (onAccount != null) item("account") { WebSettingsRow(tr("status.account"), palette, onAccount) }
