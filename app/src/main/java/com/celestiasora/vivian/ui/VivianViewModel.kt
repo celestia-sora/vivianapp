@@ -113,6 +113,9 @@ data class AppState(
     val speaking: Boolean = false,
     val ttsAmplitude: Float = 0f,
     val loadingConversations: Boolean = false,
+    val conversationsHasMore: Boolean = false,
+    val loadingMoreConversations: Boolean = false,
+    val conversationLoadError: Boolean = false,
     val loadingMessages: Boolean = false,
     val memories: List<MemoryItem> = emptyList(),
     val companion: CompanionSnapshot? = null,
@@ -667,7 +670,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             try {
-                android.util.Log.d("VivianTTS", "Requesting TTS for: $speech (voiceId=${settings.voiceId})")
                 val bytes = withContext(Dispatchers.IO) {
                     api.textToSpeech(speech, current.language, settings.voiceId.takeIf { it.isNotBlank() })
                 }
@@ -745,11 +747,14 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun refreshConversationsInternal(loadMore: Boolean = false) {
-        if (_state.value.token == null) return
+        val initial = _state.value
+        val token = initial.token ?: return
+        if (initial.loadingConversations || initial.loadingMoreConversations) return
         val offset = if (loadMore) conversationOffset ?: return else 0
-        if (!loadMore) _state.update { it.copy(loadingConversations = true) }
+        _state.update { it.copy(loadingConversations = !loadMore, loadingMoreConversations = loadMore, conversationLoadError = false) }
         try {
             val page = withContext(Dispatchers.IO) { api.listConversations(offset) }
+            if (_state.value.token != token) return
             conversationOffset = page.nextOffset
             _state.update { state ->
                 val known = state.conversations.map { conversation -> conversation.id }.toSet()
@@ -764,10 +769,13 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     conversations = merged.sortedByDescending { it.updatedAt },
                     cloudIds = state.cloudIds + page.items.map { it.id },
                     loadingConversations = false,
+                    loadingMoreConversations = false,
+                    conversationsHasMore = page.nextOffset != null,
                 )
             }
         } catch (error: Exception) {
-            _state.update { it.copy(loadingConversations = false) }
+            if (_state.value.token != token) return
+            _state.update { it.copy(loadingConversations = false, loadingMoreConversations = false, conversationLoadError = true) }
             signOutIfAuth(error)
         }
     }

@@ -123,6 +123,8 @@ fun MainShell(
     background: ImageBitmap?,
 ) {
     val snackbar = remember { SnackbarHostState() }
+    var historyOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(historyOpen) { if (historyOpen) vm.refreshConversations() }
 
     LaunchedEffect(state.toast) {
         val message = state.toast ?: return@LaunchedEffect
@@ -154,12 +156,13 @@ fun MainShell(
         label = "shell-dim"
     )
 
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
+     Column(Modifier.fillMaxSize()) {
       Box(Modifier.weight(1f).fillMaxWidth()) {
         if (state.screen == Screen.COMPANION) ChatScreen(
             state = state,
             background = background,
-            onMenu = { vm.navigate(Screen.MENU) },
+            onMenu = { historyOpen = true },
             onOpenSettings = { vm.navigate(Screen.SETTINGS) },
             onOpenConversations = { vm.navigate(Screen.CONVERSATIONS) },
             onNewConversation = { vm.newConversation() },
@@ -173,7 +176,7 @@ fun MainShell(
             onStopSpeaking = vm::stopSpeaking,
             onRetry = vm::retryLast,
             onDismissError = vm::clearError,
-        ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { vm.navigate(Screen.MENU) })
+        ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { historyOpen = true })
 
         if (animatedDim > 0f) {
             Box(
@@ -202,7 +205,8 @@ fun MainShell(
         ) {
             when (state.screen) {
                 Screen.MENU -> {
-                    NativeMore(
+                    NativeMoreParity(
+                        onOpenDrawer = { historyOpen = true },
                         themeMode = state.themeMode,
                         onClose = { vm.navigate(Screen.CHAT) },
                         onNavigate = vm::navigate,
@@ -236,7 +240,6 @@ fun MainShell(
                             vm.openConversationFromPreview()
                             vm.navigate(Screen.CHAT)
                         },
-                        onDelete = vm::deleteConversation,
                         onDeletePreview = vm::deleteConversationFromPreview,
                         onDismissPreview = vm::dismissPreview,
                     )
@@ -339,9 +342,14 @@ fun MainShell(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
       }
-      if (state.screen == Screen.CHAT || state.screen == Screen.MENU) {
-          NativePrimaryNavigation(state.screen, state.themeMode, vm::navigate)
+      if (state.screen == Screen.CHAT || state.screen == Screen.MENU || state.screen == Screen.SETTINGS) {
+          VivianParityRail(state.screen, state.themeMode, vm::navigate)
       }
+     }
+     NativeHistoryDrawer(visible = historyOpen, state = state, onDismiss = { historyOpen = false },
+         onNavigate = vm::navigate, onNew = vm::newConversation, onOpen = vm::openConversation,
+         onRefresh = vm::refreshConversations, onLoadMore = vm::loadMoreConversations,
+         hasMore = state.conversationsHasMore, loadingMore = state.loadingMoreConversations, loadError = state.conversationLoadError)
     }
 }
 
@@ -438,7 +446,6 @@ private fun ConversationsPanel(
     onNew: () -> Unit,
     onPreview: (String) -> Unit,
     onContinue: () -> Unit,
-    onDelete: (String) -> Unit,
     onDeletePreview: () -> Unit,
     onDismissPreview: () -> Unit,
 ) {
@@ -649,7 +656,6 @@ private fun ConversationsPanel(
                         conversation = conversation,
                         active = conversation.id == state.conversationId,
                         onClick = { onPreview(conversation.id) },
-                        onDelete = { onDelete(conversation.id) },
                     )
                 }
                 item(key = "tail") {
@@ -685,7 +691,6 @@ private fun ConversationRow(
     conversation: ConversationSummary,
     active: Boolean,
     onClick: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -763,20 +768,6 @@ private fun ConversationRow(
             style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkFaint),
             modifier = Modifier.padding(horizontal = 6.dp),
         )
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = tr("delete"),
-                tint = Color(0xFFA394B3),
-                modifier = Modifier.size(15.dp),
-            )
-        }
     }
 }
 
