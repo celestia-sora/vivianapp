@@ -208,7 +208,7 @@ class AppUpdaterTest {
         }
 
         try {
-            val updater = AppUpdater(store = store)
+            val updater = AppUpdater(store = store, latestReleaseUrl = "http://127.0.0.1:${server.address.port}/releases/latest")
             val updatesDir = tempFolder.newFolder("updates")
 
             val goodRelease = AppReleaseInfo(
