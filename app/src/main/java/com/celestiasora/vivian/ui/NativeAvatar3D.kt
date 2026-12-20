@@ -4,6 +4,8 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -30,6 +32,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -72,6 +76,12 @@ private class NativeAvatarView(
 ) : WebView(context) {
     private var initialized = false
     private var disposed = false
+    private var modelReady = false
+    private var touchEligible = false
+    private var touchX = 0f
+    private var touchY = 0f
+    private var touchStart = 0L
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var pendingMouth = 0f
     private var savedExpressions = emptySet<String>()
     private var motion = true
@@ -175,6 +185,45 @@ private class NativeAvatarView(
     fun zoom(direction: Int) = script("zoom(${if (direction < 0) -1 else 1})")
     fun resetPlacement() = script("reset()")
 
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                touchEligible = modelReady
+                touchX = event.x
+                touchY = event.y
+                touchStart = event.eventTime
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> touchEligible = false
+            MotionEvent.ACTION_MOVE -> if (abs(event.x - touchX) > touchSlop || abs(event.y - touchY) > touchSlop) {
+                touchEligible = false
+            }
+        }
+        val openTools = action == MotionEvent.ACTION_UP && touchEligible && event.eventTime - touchStart >= 450L
+        if (action == MotionEvent.ACTION_UP) touchEligible = false
+        val handled = super.onTouchEvent(event)
+        // A focusable native popup opened during the physical hold can consume the handoff
+        // and dismiss on that same contact. Defer it until WebView processes the release.
+        if (openTools) postTools(touchX, touchY)
+        return handled || modelReady
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (modelReady && event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE &&
+            event.actionButton == MotionEvent.BUTTON_SECONDARY
+        ) {
+            postTools(event.x, event.y)
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun postTools(x: Float, y: Float) {
+        val density = resources.displayMetrics.density
+        val point = IntOffset((x / density).roundToInt(), (y / density).roundToInt())
+        post { if (!disposed && modelReady) onHold(point) }
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         script("pause(${visibility != android.view.View.VISIBLE})")
@@ -208,16 +257,15 @@ private class NativeAvatarView(
         @JavascriptInterface
         fun ready(vertices: Int) { post {
             if (!disposed) {
+                modelReady = vertices > 0
                 Log.i("VivianAvatar3D", "native local model rendered: $vertices vertices")
                 onStatus(vertices.takeIf { it > 0 })
             }
         } }
 
         @JavascriptInterface
-        fun failed() { post { if (!disposed) onStatus(null) } }
+        fun failed() { post { if (!disposed) { modelReady = false; onStatus(null) } } }
 
-        @JavascriptInterface
-        fun hold(x: Int, y: Int) { post { if (!disposed) onHold(IntOffset(x, y)) } }
     }
 }
 

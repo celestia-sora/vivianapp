@@ -2,7 +2,7 @@ import { Avatar3DStage } from "vivian-web-engine/avatar-3d-engine";
 import { preloadThreeModules } from "vivian-web-engine/model-runtime-3d";
 import { clampModelTransform, DEFAULT_MODEL_TRANSFORM, stepModelZoom, type ModelTransform } from "vivian-web-engine/model-position";
 
-type NativeBridge = { initialized(): void; ready(vertices: number): void; failed(): void; hold(x: number, y: number): void };
+type NativeBridge = { initialized(): void; ready(vertices: number): void; failed(): void };
 type ModelConfig = { url: string; path: string; format: "vrm" | "fbx"; files: string[]; studio?: boolean };
 const win = window as Window & { VivianAvatar3D?: NativeBridge; avatarStage?: object };
 const canvas = document.querySelector("canvas");
@@ -142,7 +142,6 @@ canvas.addEventListener("pointerdown", (e)=>{
     timer=window.setTimeout(()=> {
       if(!start || moved || contacts.size!==1) return;
       sentHold=true;
-      win.VivianAvatar3D?.hold(Math.round(start.x),Math.round(start.y));
     },450);
   } else { moved=true; }
 });
@@ -177,7 +176,7 @@ function release(e:PointerEvent){
 canvas.addEventListener("pointerup",release);
 canvas.addEventListener("pointercancel",release);
 canvas.addEventListener("wheel",e=>{ if(!stage?.hasAvatar()) return;e.preventDefault();zoom(e.deltaY<0?1:-1);},{passive:false});
-canvas.addEventListener("contextmenu",e=>{ e.preventDefault();if(stage?.hasAvatar()&&!sentHold) win.VivianAvatar3D?.hold(e.clientX,e.clientY); });
+canvas.addEventListener("contextmenu",e=>e.preventDefault());
 canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();win.VivianAvatar3D?.failed();});
 win.avatarStage={
   load, zoom, reset:()=>animateTransform({...DEFAULT_MODEL_TRANSFORM}),
