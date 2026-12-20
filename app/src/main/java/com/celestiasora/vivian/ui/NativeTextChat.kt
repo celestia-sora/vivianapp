@@ -191,12 +191,13 @@ fun NativeTextChat(
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
     onCall: (() -> Unit)? = null,
+    drawerSwipeEnabled: Boolean = true,
 ) = NativeChatContent(
     state, onOpenMenu,
     NativeChatActions(vm::updateInput, vm::sendChat, vm::attachImage,
         { vm.startRecording(autoSendAtTimeout = false) }, { vm.stopRecording(autoSend = false) },
         vm::cancelRecording, vm::clearAttachment, vm::retryLast, vm::clearError),
-    modifier, onCall,
+    modifier, onCall, drawerSwipeEnabled,
 )
 
 internal data class NativeChatActions(
@@ -215,6 +216,7 @@ internal data class NativeChatActions(
 internal fun NativeChatContent(
     state: AppState, onOpenMenu: () -> Unit, actions: NativeChatActions,
     modifier: Modifier = Modifier, onCall: (() -> Unit)? = null,
+    drawerSwipeEnabled: Boolean = true,
 ) {
     val tones = nativeChatTones(state.themeMode)
     val context = LocalContext.current
@@ -342,7 +344,8 @@ internal fun NativeChatContent(
         }
 
         val contentWidth = Modifier.widthIn(max = 760.dp).fillMaxWidth()
-        Box(contentWidth.weight(1f)) {
+        // The message viewport owns this gesture; the header and composer keep their own inputs.
+        Box(contentWidth.weight(1f).chatDrawerSwipe(drawerSwipeEnabled) { feedback(); onOpenMenu() }) {
             when {
                 state.loadingMessages && state.messages.isEmpty() ->
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = tones.action, strokeWidth = 2.dp)

@@ -174,7 +174,9 @@ fun MainShell(
             onSendFromCompanion = vm::sendFromCompanion,
             scene = background,
             onOpenCharacter = { vm.navigate(Screen.CHARACTER) },
-        ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { historyOpen = true })
+        ) else if (state.screen == Screen.CHAT) NativeTextChat(
+            vm = vm, state = state, onOpenMenu = { historyOpen = true }, drawerSwipeEnabled = !historyOpen,
+        )
 
         else if (state.screen == Screen.MENU) VivianWebMore(
             onOpenDrawer = { historyOpen = true },
