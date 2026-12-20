@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
@@ -98,7 +99,7 @@ class SyntheticUiHost : ComponentActivity() {
                                     } else if (tab == VivianDockTab.MORE) {
                                         VivianWebMore(theme, {}, { settings = it == Screen.SETTINGS }, {})
                                     } else {
-                                        Text("Fixture: " + tab.name)
+                                        Text("Fixture: " + tab.name, Modifier.align(Alignment.Center))
                                     }
                                 }
 
