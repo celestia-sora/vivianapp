@@ -92,6 +92,9 @@ import com.celestiasora.vivian.ui.theme.InkFaint
 import com.celestiasora.vivian.ui.theme.InkMuted
 import com.celestiasora.vivian.ui.theme.InkSoft
 import com.celestiasora.vivian.ui.theme.SystemSans
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -123,13 +126,18 @@ fun MainShell(
     background: ImageBitmap?,
 ) {
     val snackbar = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    var snackbarJob by remember { mutableStateOf<Job?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
+    var showPersonality by remember { mutableStateOf(false) }
     LaunchedEffect(historyOpen) { if (historyOpen) vm.refreshConversations() }
 
     LaunchedEffect(state.toast) {
         val message = state.toast ?: return@LaunchedEffect
+        snackbarJob?.cancel()
+        // The state-keyed effect ends when the event is consumed; its snackbar must not.
+        snackbarJob = snackbarScope.launch { snackbar.showSnackbar(message) }
         vm.consumeToast()
-        snackbar.showSnackbar(message)
     }
 
     LaunchedEffect(state.screen) {
@@ -157,8 +165,8 @@ fun MainShell(
     )
 
     Box(Modifier.fillMaxSize()) {
-     Column(Modifier.fillMaxSize()) {
-      Box(Modifier.weight(1f).fillMaxWidth()) {
+     VivianDockFrame(state.screen, state.themeMode, vm::navigate) {
+      Box(Modifier.fillMaxSize()) {
         if (state.screen == Screen.COMPANION) ChatScreen(
             state = state,
             background = background,
@@ -205,15 +213,11 @@ fun MainShell(
         ) {
             when (state.screen) {
                 Screen.MENU -> {
-                    NativeMoreParity(
+                    VivianWebMore(
                         onOpenDrawer = { historyOpen = true },
                         themeMode = state.themeMode,
-                        onClose = { vm.navigate(Screen.CHAT) },
-                        onNavigate = vm::navigate,
-                        onNewConversation = {
-                            vm.newConversation()
-                            vm.navigate(Screen.CHAT)
-                        },
+                        onNavigate = { showPersonality = false; vm.navigate(it) },
+                        onPersonality = { showPersonality = true; vm.navigate(Screen.SETTINGS) },
                     )
                 }
 
@@ -311,23 +315,20 @@ fun MainShell(
                     )
                 }
 
-                Screen.SETTINGS -> PanelSurface {
-                    SettingsScreen(
-                        state = state,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
-                        onLanguage = vm::setLanguage,
-                        onMuted = vm::setMuted,
-                        onSaveInstructions = vm::saveInstructions,
-                        onSetBaseUrl = vm::setBaseUrl,
-                        onCheckUpdates = { vm.checkForUpdates(manual = true) },
-                        onReset = vm::resetVivian,
-                        onSignOut = vm::signOut,
-                        onThemeMode = vm::setTheme,
-                        onPlugins = { vm.navigate(Screen.PLUGINS) },
-                        onStorage = { vm.navigate(Screen.STATUS) },
-                    )
-                }
+                Screen.SETTINGS -> VivianWebSettingsHome(
+                    state = state,
+                    onBack = { showPersonality = false; vm.navigate(Screen.MENU) },
+                    onOpenDrawer = { historyOpen = true },
+                    onThemeChange = vm::setTheme,
+                    onReplyLanguage = vm::setLanguage,
+                    onPlugins = { vm.navigate(Screen.PLUGINS) },
+                    onStorage = { vm.navigate(Screen.STATUS) },
+                    onCheckUpdates = { vm.checkForUpdates(manual = true) },
+                    onSaveInstructions = vm::saveInstructions,
+                    onReset = vm::resetVivian,
+                    onSignOut = vm::signOut,
+                    openPersonality = showPersonality,
+                )
 
                 Screen.PLUGINS -> NativePluginsScreen(state.token, state.themeMode, onBack = { vm.navigate(Screen.SETTINGS) })
                 Screen.CHAT, Screen.COMPANION -> Unit
@@ -342,9 +343,7 @@ fun MainShell(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
       }
-      if (state.screen == Screen.CHAT || state.screen == Screen.MENU || state.screen == Screen.SETTINGS) {
-          VivianParityRail(state.screen, state.themeMode, vm::navigate)
-      }
+
      }
      NativeHistoryDrawer(visible = historyOpen, state = state, onDismiss = { historyOpen = false },
          onNavigate = vm::navigate, onNew = vm::newConversation, onOpen = vm::openConversation,
