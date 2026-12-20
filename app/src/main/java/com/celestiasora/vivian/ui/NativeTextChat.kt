@@ -196,7 +196,7 @@ fun NativeTextChat(
     state, onOpenMenu,
     NativeChatActions(vm::updateInput, vm::sendChat, vm::attachImage,
         { vm.startRecording(autoSendAtTimeout = false) }, { vm.stopRecording(autoSend = false) },
-        vm::cancelRecording, vm::clearAttachment, vm::retryLast, vm::clearError),
+        vm::cancelRecording, vm::clearAttachment, vm::retryLastFromChat, vm::clearError),
     modifier, onCall, drawerSwipeEnabled,
 )
 

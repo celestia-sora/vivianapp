@@ -62,7 +62,7 @@ If the browser does not return to the app, use email/password or token paste.
 | Area | What the app does |
 | --- | --- |
 | Chat | `/api/chat` text + image messages, per-conversation UUID/title, retry on failure, local cache for instant open |
-| Voice | `AudioRecord` → 16 kHz mono WAV → `/api/stt`; replies played via `/api/tts` (MediaPlayer, cached MP3) |
+| Voice | `AudioRecord` → 16 kHz mono WAV → `/api/stt`; Companion replies played via `/api/tts` (MediaPlayer, cached MP3) |
 | Memory | Read/add/edit/delete memories, companion affinity/trust/familiarity meters, full reset |
 | Scenes | Scene library with thumbnails, select/clear active scene, add by upload (multipart) or image URL, delete |
 | Instructions | `/api/custom-instructions` editor with the server's 2000-character budget |
@@ -116,7 +116,7 @@ app/src/main/java/com/celestiasora/vivian/
 | GET/PATCH | `/api/custom-instructions` | Persona instructions |
 
 Chat is intentionally one-shot (no NDJSON streaming): the UI shows a typing indicator, then the full
-reply, then the spoken audio. Text chat remains usable if TTS fails.
+reply. Text Chat does not request TTS; in Companion, unmuted replies can also be spoken.
 
 ## Privacy & security notes
 

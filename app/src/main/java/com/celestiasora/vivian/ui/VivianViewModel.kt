@@ -175,6 +175,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private val backgrounds = LruCache<String, ImageBitmap>(4)
 
     private var recordTicker: Job? = null
+    private var recordingOrigin: NativeTurnOrigin? = null
+    private var speechJob: Job? = null
     private var persistJob: Job? = null
     private var backgroundJob: Job? = null
     private var updateDownloadJob: Job? = null
@@ -407,7 +409,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() {
-        tts.stop()
+        stopSpeaking()
         recorder.cancel()
         recordTicker?.cancel()
         persistJob?.cancel()
@@ -435,7 +437,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun forceSignOut(message: String) {
-        tts.stop()
+        stopSpeaking()
         recorder.cancel()
         recordTicker?.cancel()
         // cancel pending write so it doesn't resurrect the signed-out chat
@@ -462,11 +464,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateInput(value: String) = _state.update { it.copy(input = value) }
 
-    private data class FailedTurn(val conversationId: String, val user: ChatMessage, val reply: ChatMessage, val attachment: Attachment?, val target: Screen)
+    private data class FailedTurn(val conversationId: String, val user: ChatMessage, val reply: ChatMessage, val attachment: Attachment?)
 
     private var failedTurn: FailedTurn? = null
 
-    fun send() { sendChat() }
 
     fun sendFromCompanion() { dispatchChat(null, Screen.COMPANION) }
 
@@ -503,7 +504,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         )
         val nextMessages = if (retry == null) current.messages + userMessage + pending
         else current.messages.map { if (it.id == userMessageId) userMessage else it } + pending
-        val turn = FailedTurn(conversationId, userMessage, pending, attachment, target)
+        val turn = FailedTurn(conversationId, userMessage, pending, attachment)
+        val origin = NativeTurnOrigin(target, current.token, conversationId)
+        if (target == Screen.CHAT) stopSpeaking()
         failedTurn = null
         _state.update {
             it.copy(
@@ -567,7 +570,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     applySceneFromServer(result.sceneId)
                 }
                 persist()
-                speak(result.text)
+                speakCompanionReply(result.text, origin)
             } catch (error: Exception) {
                 if (_state.value.token != current.token || signOutIfAuth(error)) return@launch
                 if (_state.value.conversationId != conversationId) {
@@ -591,11 +594,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         return userMessageId
     }
 
-    fun retryLast() {
+    fun retryLastFromChat() {
         val current = _state.value
         val turn = failedTurn ?: return
         if (turn.conversationId == current.conversationId && current.messages.lastOrNull()?.let { it.id == turn.user.id && it.failed } == true) {
-            dispatchChat(turn, turn.target)
+            // The history/failed reply can be shared with Companion, but Retry here is text-only.
+            dispatchChat(turn, Screen.CHAT)
         }
     }
 
@@ -637,6 +641,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(toast = tr("toast.micDenied")) }
             return false
         }
+        recordingOrigin = NativeTurnOrigin(current.screen, current.token, current.conversationId)
         _state.update { it.copy(recording = true, recordSeconds = 0, errorBanner = null) }
         recordTicker = viewModelScope.launch {
             while (isActive) {
@@ -657,6 +662,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         sendDispatcher: ((() -> Unit) -> Unit)? = null,
     ) {
         if (!_state.value.recording) return
+        val origin = recordingOrigin
+        recordingOrigin = null
         recordTicker?.cancel()
         _state.update { it.copy(recording = false, recordSeconds = 0, audioLevel = 0f, transcribing = true) }
         viewModelScope.launch {
@@ -669,6 +676,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 val text = withContext(Dispatchers.IO) {
                     api.speechToText(file, _state.value.language)
                 }
+                if (origin?.sameConversation(_state.value) != true) return@launch
                 if (text.isBlank()) {
                     _state.update { it.copy(toast = tr("toast.unclear")) }
                 } else {
@@ -676,8 +684,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                         state.copy(input = if (state.input.isBlank()) text else "${state.input} $text")
                     }
                     if (autoSend) {
-                        val sendAction = { send() }
-                        if (sendDispatcher != null) sendDispatcher(sendAction) else sendAction()
+                        val sendAction: () -> Unit = {
+                            if (origin.canDispatchRecording(_state.value)) dispatchChat(null, origin.screen)
+                        }
+                        if (origin.canDispatchRecording(_state.value)) {
+                            if (sendDispatcher != null) sendDispatcher(sendAction) else sendAction()
+                        }
                     }
                 }
             } catch (error: Exception) {
@@ -694,36 +706,43 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     fun stopRecording() = stopRecording(autoSend = true)
 
     fun cancelRecording() {
+        recordingOrigin = null
         recordTicker?.cancel()
         recorder.cancel()
         _state.update { it.copy(recording = false, recordSeconds = 0, audioLevel = 0f) }
     }
 
-    private fun speak(text: String) {
+    private fun speakCompanionReply(text: String, origin: NativeTurnOrigin) {
         val current = _state.value
-        if (current.muted || text.isBlank()) {
-            android.util.Log.d("VivianTTS", "speak skipped: muted=${current.muted}, blank=${text.isBlank()}")
-            return
-        }
+        if (!origin.canSpeakCompanionReply(current) || text.isBlank()) return
         val speech = SpeechText.trimForSpeech(text)
-        if (speech.isBlank()) {
-            android.util.Log.d("VivianTTS", "speak skipped: speech is blank after trimming")
-            return
-        }
-        viewModelScope.launch {
+        if (speech.isBlank()) return
+
+        val voiceId = settings.voiceId.takeIf { it.isNotBlank() }
+        speechJob?.cancel()
+        speechJob = viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
-                    api.textToSpeech(speech, current.language, settings.voiceId.takeIf { it.isNotBlank() })
+                    origin.requestCompanionSpeech(_state.value) {
+                        api.textToSpeech(speech, current.language, voiceId)
+                    }
+                } ?: return@launch
+                if (origin.canSpeakCompanionReply(_state.value)) {
+                    tts.play(bytes, cacheKey = "${current.language}:${voiceId.orEmpty()}:$speech")
                 }
-                android.util.Log.d("VivianTTS", "TTS received ${bytes.size} bytes, playing...")
-                tts.play(bytes, cacheKey = "${current.language}:${settings.voiceId}:$speech")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 android.util.Log.e("VivianTTS", "TTS request or playback failed", error)
             }
         }
     }
 
-    fun stopSpeaking() = tts.stop()
+    fun stopSpeaking() {
+        speechJob?.cancel()
+        speechJob = null
+        tts.stop()
+    }
 
     fun newConversation() {
         if (_state.value.sending) return
@@ -732,6 +751,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startNewConversationInternal() {
+        stopSpeaking()
         _state.update {
             it.copy(
                 conversationId = UUID.randomUUID().toString(),
@@ -749,6 +769,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openConversation(id: String) {
         if (id.isBlank()) return
+        stopSpeaking()
         val summary = _state.value.conversations.find { it.id == id }
         _state.update {
             it.copy(
@@ -1460,7 +1481,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setMuted(muted: Boolean) {
-        if (muted) tts.stop()
+        if (muted) stopSpeaking()
         settings.muted = muted
         _state.update { it.copy(muted = muted) }
     }
@@ -1563,7 +1584,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(resetting = true) }
             try {
                 withContext(Dispatchers.IO) { api.resetCompanion() }
-                tts.stop()
+                stopSpeaking()
                 persistJob?.cancel()
                 settings.clearChat()
                 settings.activeSceneId = null
@@ -1597,7 +1618,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun navigate(screen: Screen) {
-        if (screen != Screen.CHAT && screen != Screen.COMPANION) tts.stop()
+        if (screen != Screen.COMPANION) stopSpeaking()
         _state.update { it.copy(screen = screen) }
         when (screen) {
             Screen.MEMORY -> if (!_state.value.memoriesLoaded) refreshMemories()
