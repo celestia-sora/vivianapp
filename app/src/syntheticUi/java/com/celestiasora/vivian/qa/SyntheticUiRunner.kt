@@ -11,12 +11,17 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlin.math.roundToInt
 
 /** Platform-only runner. Package/hardware checked before any activity, tree read or input. */
 class SyntheticUiRunner : Instrumentation() {
     private var count = 0
     private var stage = "target guard"
+    private var step = ""
     private var host: SyntheticUiHost? = null
 
     private var allowWired = false
@@ -37,7 +42,8 @@ class SyntheticUiRunner : Instrumentation() {
             // Compose tags exposed by testTagsAsResourceId need the service to request view IDs.
             val automation = uiAutomation
             automation.serviceInfo = automation.serviceInfo.apply {
-                flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
             started("signed-out gateway")
             val gateway = launch("gateway")
@@ -73,21 +79,31 @@ class SyntheticUiRunner : Instrumentation() {
             passed()
 
             started("More search empty, type, clear and re-enter")
-            val search = byTag("vivian-more-search")
+            val searchTag = byTag("vivian-more-search")
+            val search = { n: AccessibilityNodeInfo -> n.isEditable &&
+                (searchTag(n) || n.contentDescription?.toString() == "Search") }
+            checkpoint("initial Plugins card and empty Search")
             requireNode(byText("Plugins"))
+            requireNode(search)
             check(find(byDesc("Clear search")) == null) { "Search not initially empty." }
+            checkpoint("focus Search and type a no-match query")
             setText(search, "nothing-matches-qa")
             requireNode(byText("No matching features"))
+            checkpoint("clear query and verify restored Plugins")
             click(byDesc("Clear search"))
             requireNode(byText("Plugins"))
-            check(find(byDesc("Clear search")) == null)
-            val edit = requireNode(search)
-            if (edit.isFocused) edit.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS)
+            check(find(byDesc("Clear search")) == null) { "Clear button remained after resetting Search." }
+            checkpoint("dismiss Search IME, then leave to Companion")
+            dismissFixtureIme(shell)
             click(byDesc("Companion"))
             requireNode(byText("Fixture: COMPANION"))
+            until("one Companion navigation") { shell.nav.get() == 2 }
+            checkpoint("re-enter More and confirm empty Search")
             click(byDesc("More"))
             requireNode(search)
-            check(find(byDesc("Clear search")) == null)
+            requireNode(byText("Plugins"))
+            until("one re-entry to More") { shell.nav.get() == 3 }
+            check(find(byDesc("Clear search")) == null) { "Search survived leaving More." }
             passed()
 
             started("More to Settings, theme and back")
@@ -101,6 +117,7 @@ class SyntheticUiRunner : Instrumentation() {
             passed()
 
             started("Settings check busy, repeated tap, completion and reactivation")
+            checkpoint("scroll to Check for updates and start the check")
             val checkUpdate = { n: AccessibilityNodeInfo ->
                 n.viewIdResourceName == "vivian-check-updates" ||
                     n.viewIdResourceName?.endsWith("/vivian-check-updates") == true
@@ -117,20 +134,25 @@ class SyntheticUiRunner : Instrumentation() {
             val where = bounds(button)
             tap(where)
             until("first check") { shell.checks.get() == 1 }
+            checkpoint("observe busy feedback and verify duplicate tap is ignored")
             requireNode(byText("Checking GitHub…"))
             until("checking must disable the real row") { find(checkUpdate)?.isEnabled == false }
-            tap(where)
+            tap(bounds(requireNode(checkUpdate)))
+            SystemClock.sleep(150)
             check(shell.checks.get() == 1) { "Duplicate check while busy." }
+            checkpoint("observe completion and allow a second independent check")
             runOnMainSync { shell.checking = false }
             requireNode(byText("You're on the latest version"))
             until("check re-enabled") { find(checkUpdate)?.isEnabled == true }
-            tap(bounds(requireNode(checkUpdate)))
+            click(checkUpdate)
             until("next independent check") { shell.checks.get() == 2 }
             runOnMainSync { shell.checking = false }
             passed()
 
             started("Settings blank instructions measure, type and clear")
-            val field = { n: AccessibilityNodeInfo -> n.isEditable }
+            val instructionsTag = byTag("vivian-personality-field")
+            val field = { n: AccessibilityNodeInfo -> n.isEditable && instructionsTag(n) }
+            checkpoint("scroll to the actual blank Instructions field")
             until("instructions field reachable") {
                 if (find(field) != null) true else {
                     scrollSettings()
@@ -138,11 +160,13 @@ class SyntheticUiRunner : Instrumentation() {
                     false
                 }
             }
+            checkpoint("focus blank Instructions, type and clear")
             setText(field, "synthetic style")
             until("instructions character count") { find(byText("15 / 2000")) != null }
             setText(field, "")
             until("blank instructions character count") { find(byText("0 / 2000")) != null }
-            requireNode(field).performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS)
+            checkpoint("dismiss Instructions IME and return to More")
+            dismissFixtureIme(shell)
             click(byDesc("Back"))
             requireNode(byText("Hold to pin"))
             passed()
@@ -151,15 +175,21 @@ class SyntheticUiRunner : Instrumentation() {
             started("focused Chat one-tap send, settled outgoing bubble and retry")
             val chat = launch("chat")
             val composer = { n: AccessibilityNodeInfo -> n.isEditable }
+            checkpoint("focus composer and enter draft")
             setText(composer, "QA bubble")
+            until("composer stays focused before first send") { find(composer)?.isFocused == true }
+            checkpoint("first actual tap on Send with composer still focused")
             click(byDesc("Send"))
             until("one submit") { chat.sends.get() == 1 }
-            // The animated proxy is intentionally hidden from accessibility. Check the final real row.
-            val visibleBubble = requireNode(byText("QA bubble"))
+            // Animated proxy is hidden from accessibility; don't match the editable draft.
+            checkpoint("outgoing bubble settles and composer clears")
+            val bubbleText = byText("QA bubble")
+            val visibleBubble = requireNode { !it.isEditable && bubbleText(it) }
             val finalComposer = requireNode(composer)
             check(bounds(visibleBubble).centerY() < bounds(finalComposer).centerY()) { "No bubble above composer." }
             check(finalComposer.text?.toString() != "QA bubble") { "Draft not cleared." }
             check(find(byDesc("Send")) == null) { "Send action still available for empty draft." }
+            checkpoint("show retry and confirm no additional send")
             runOnMainSync { chat.failChat = true }
             click(byText("Retry"))
             until("one retry action") { chat.retries.get() == 1 }
@@ -171,7 +201,8 @@ class SyntheticUiRunner : Instrumentation() {
             summary.putString("result", "PASS")
         } catch (e: Exception) {
             // Only fixture names / our fixed assertion messages; no trees, credentials or payloads.
-            summary.putString("result", "FAIL: " + stage + " (" + e.javaClass.simpleName + ": " +
+            summary.putString("result", "FAIL: " + stage + (if (step.isEmpty()) "" else " / " + step) +
+                " (" + e.javaClass.simpleName + ": " +
                 (e.message ?: "unknown").take(160) + ")")
         } finally {
             host?.let { runOnMainSync { it.finish() } }
@@ -182,7 +213,12 @@ class SyntheticUiRunner : Instrumentation() {
 
     private fun started(name: String) {
         stage = name
+        step = ""
         publish("START", statusCode = 1)
+    }
+    private fun checkpoint(name: String) {
+        step = name
+        publish("STEP", statusCode = 2)
     }
     private fun passed() {
         count++
@@ -191,7 +227,7 @@ class SyntheticUiRunner : Instrumentation() {
     private fun publish(phase: String, statusCode: Int) {
         // A stage marker is immediately available even if the Compose host process crashes.
         // Only fixed case names, never visible text, credentials or payloads.
-        val marker = "$phase $stage"
+        val marker = "$phase $stage" + if (phase == "STEP") " / $step" else ""
         Log.i("VivianSyntheticQA", marker)
         sendStatus(statusCode, Bundle().apply {
             putString("case", stage)
@@ -211,9 +247,43 @@ class SyntheticUiRunner : Instrumentation() {
     }
     private fun setText(match: (AccessibilityNodeInfo) -> Boolean, value: String) {
         val node = requireNode(match)
-        if (!node.isFocused) click(match)
+        if (!node.isFocused) {
+            click(match)
+            until("editable control receives input focus") { find(match)?.isFocused == true }
+        }
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
-        check(requireNode(match).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) { "Field rejected edit." }
+        // Retry only a rejected accessibility operation, not an accepted edit or a user tap.
+        until("focused editable control accepts text") {
+            val field = find(match)
+            field?.isFocused == true && field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }
+        if (value.isNotEmpty()) until("edit is visible in the real control") {
+            find(match)?.text?.toString() == value
+        }
+    }
+    private fun dismissFixtureIme(activity: SyntheticUiHost) {
+        // Target the fixture's own window. A delayed BACK might instead navigate the actual app.
+        requireForeground()
+        var hideRequested = false
+        var clearSince: Long? = null
+        until("fixture IME retracted") {
+            var visible: Boolean? = null
+            runOnMainSync {
+                val decor = activity.window.decorView
+                visible = ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime())
+                if (visible == true && !hideRequested) {
+                    WindowCompat.getInsetsController(activity.window, decor).hide(WindowInsetsCompat.Type.ime())
+                    hideRequested = true
+                }
+            }
+            val now = SystemClock.uptimeMillis()
+            if (visible == false) {
+                if (clearSince == null) clearSince = now
+            } else {
+                clearSince = null
+            }
+            clearSince?.let { now - it >= 200L && fixtureRoot() != null } == true
+        }
     }
     private fun byText(value: String): (AccessibilityNodeInfo) -> Boolean = {
         it.text?.toString() == value || it.contentDescription?.toString() == value
@@ -235,9 +305,7 @@ class SyntheticUiRunner : Instrumentation() {
         it.contentDescription?.toString() == value
     }
     private fun find(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
-        val root = uiAutomation.rootInActiveWindow ?: return null
-        // Never inspect another app's tree.
-        if (root.packageName?.toString() != QA_ID) return null
+        val root = fixtureRoot() ?: return null
         val pending = ArrayDeque<AccessibilityNodeInfo>()
         pending.add(root)
         var seen = 0
@@ -250,7 +318,7 @@ class SyntheticUiRunner : Instrumentation() {
     }
     private fun requireNode(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
         var found: AccessibilityNodeInfo? = null
-        until("expected control in " + stage) { found = find(match); found != null }
+        until("expected control in " + step.ifEmpty { stage }) { found = find(match); found != null }
         return requireNotNull(found)
     }
     private fun until(label: String, predicate: () -> Boolean) {
@@ -262,9 +330,27 @@ class SyntheticUiRunner : Instrumentation() {
         error("Timed out: " + label)
     }
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
-    private fun click(match: (AccessibilityNodeInfo) -> Boolean) = tap(bounds(requireNode(match)))
+    private fun click(match: (AccessibilityNodeInfo) -> Boolean) {
+        // Wait for the same unobscured coordinates for two polls, then touch only once.
+        // A keyboard or focus transition can move a matched Compose node between frames.
+        var previous: Rect? = null
+        var ready: Rect? = null
+        until("stable touch location in " + step.ifEmpty { stage }) {
+            val found = find(match)?.let(::bounds)?.takeUnless(::coveredByIme)
+            val stable = found != null && found == previous
+            previous = found
+            if (stable) ready = found
+            stable
+        }
+        tap(requireNotNull(ready))
+    }
+    private fun coveredByIme(rect: Rect) = uiAutomation.windows.any { window ->
+        window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+            Rect().also(window::getBoundsInScreen).contains(rect.centerX(), rect.centerY())
+    }
     private fun tap(rect: Rect) {
         requireForeground()
+        check(!coveredByIme(rect)) { "Control center is covered by the IME; refusing input." }
         val t = SystemClock.uptimeMillis()
         inject(t, MotionEvent.ACTION_DOWN, rect.centerX(), rect.centerY())
         SystemClock.sleep(32)
@@ -282,10 +368,19 @@ class SyntheticUiRunner : Instrumentation() {
         }
         inject(t, if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, to.centerX(), to.centerY())
     }
-    private fun requireForeground() {
-        check(uiAutomation.rootInActiveWindow?.packageName?.toString() == QA_ID) {
-            "Fixture not foreground; refusing input."
+    private fun fixtureRoot(): AccessibilityNodeInfo? {
+        uiAutomation.rootInActiveWindow?.let { root ->
+            if (root.packageName?.toString() == QA_ID) return root
         }
+        val windows = uiAutomation.windows
+        // Some Android versions treat the IME as active. In that case, get only the
+        // focused fixture application tree; never traverse IME or another app's content.
+        if (windows.none { it.isActive && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) return null
+        return windows.asSequence().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+            .mapNotNull { it.root }.firstOrNull { it.packageName?.toString() == QA_ID }
+    }
+    private fun requireForeground() {
+        check(fixtureRoot() != null) { "Fixture not foreground; refusing input." }
     }
     private fun inject(t: Long, action: Int, x: Int, y: Int) {
         val event = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
