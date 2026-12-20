@@ -23,7 +23,18 @@ val hasReleaseSigning = releaseStorePath.isNotBlank() &&
     releaseKeyAlias.isNotBlank() &&
     releaseKeyPassword.isNotBlank()
 
+val runSyntheticUi = providers.gradleProperty("vivianSyntheticUi").orNull == "true"
+require(!runSyntheticUi || providers.gradleProperty("vivianPreview").orNull != "true") {
+    "Synthetic QA and Vivian preview are separate packages; choose one."
+}
+
 android {
+    if (runSyntheticUi) {
+        sourceSets.getByName("debug").apply {
+            kotlin.directories.add("src/syntheticUi/java")
+            manifest.srcFile("src/syntheticUi/AndroidManifest.xml")
+        }
+    }
     namespace = "com.celestiasora.vivian"
     compileSdk = 37
 
@@ -57,6 +68,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (runSyntheticUi) applicationIdSuffix = ".syntheticqa"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
