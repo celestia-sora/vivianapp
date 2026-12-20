@@ -1570,8 +1570,17 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun checkForUpdatesInternal(manual: Boolean) {
-        if (BuildConfig.APPLICATION_ID != "com.celestiasora.vivian" || _state.value.token == null ||
-            _state.value.checkingUpdates || _state.value.updateState is UpdateUiState.Downloading) return
+        val current = _state.value
+        if (current.checkingUpdates || current.updateState is UpdateUiState.Downloading) return
+        val blocked = when {
+            BuildConfig.APPLICATION_ID != "com.celestiasora.vivian" -> UpdateErrorKind.PREVIEW_BUILD
+            current.token == null -> UpdateErrorKind.SIGN_IN_REQUIRED
+            else -> null
+        }
+        if (blocked != null) {
+            if (manual) _state.update { it.copy(updateState = UpdateUiState.Error(null, blocked, null)) }
+            return
+        }
         _state.update { it.copy(checkingUpdates = true) }
         val result = withContext(Dispatchers.IO) {
             updater.checkForUpdate(BuildConfig.VERSION_NAME, manual = manual)

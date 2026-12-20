@@ -1162,6 +1162,24 @@ private val STRINGS: Map<String, Map<UiLang, String>> = mapOf(
         "Deleted the model from cloud", "ลบโมเดลจากคลาวด์แล้ว",
         "クラウドからモデルを削除しました", "클라우드에서 모델을 삭제했어요", "已从云端删除模型",
     ),
+    "update.errChannelUnavailable" to entry(
+        "The release channel is unavailable. Vivian could not check for updates.",
+        "ยังเข้าถึงช่องทางเผยแพร่ไม่ได้ จึงยังตรวจสอบอัปเดตไม่ได้",
+        "リリースチャンネルにアクセスできず、更新を確認できません。",
+        "릴리스 채널에 연결할 수 없어 업데이트를 확인하지 못했어요.",
+        "暂时无法访问发布渠道，无法检查更新。",
+    ),
+    "update.errPreviewBuild" to entry(
+        "This preview build does not receive in-app updates.",
+        "ตัวทดลองนี้ยังไม่รับอัปเดตจากในแอป",
+        "このプレビュー版はアプリ内更新の対象外です。",
+        "이 미리보기 버전은 앱 내 업데이트를 받지 않아요.",
+        "预览版不接收应用内更新。",
+    ),
+    "update.errSignIn" to entry(
+        "Sign in to Vivian again to check for updates.", "เข้าสู่ระบบ Vivian อีกครั้งก่อนตรวจสอบอัปเดต",
+        "更新を確認するには Vivian に再度ログインしてください。", "업데이트를 확인하려면 Vivian에 다시 로그인하세요.", "请重新登录 Vivian 后检查更新。",
+    ),
     "toast.upToDate" to entry(
         "You're on the latest version", "ใช้งานเวอร์ชันล่าสุดอยู่แล้ว",
         "最新バージョンを利用中です", "최신 버전을 사용 중이에요", "当前已是最新版本",

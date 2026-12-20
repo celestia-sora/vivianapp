@@ -73,6 +73,9 @@ data class AppReleaseInfo(
 
 enum class UpdateErrorKind {
     OFFLINE,
+    CHANNEL_UNAVAILABLE,
+    PREVIEW_BUILD,
+    SIGN_IN_REQUIRED,
     RATE_LIMITED,
     NO_APK_ASSET,
     DOWNLOAD_FAILED,
@@ -139,7 +142,7 @@ class AppUpdater(
     ): FetchOutcome {
         val protectedRoute = latestReleaseUrl == DEFAULT_LATEST_RELEASE_URL
         val session = if (protectedRoute) vivianSession() else null
-        if (protectedRoute && session.isNullOrBlank()) return FetchOutcome.Done(UpdateCheckResult.Throttled)
+        if (protectedRoute && session.isNullOrBlank()) return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.SIGN_IN_REQUIRED))
         val requestBuilder = Request.Builder()
             .url(latestReleaseUrl)
             .header("Accept", "application/vnd.github+json")
@@ -166,8 +169,10 @@ class AppUpdater(
             }
 
             if (protectedRoute && res.code == 404) {
-                store.lastUpdateCheckAt = nowMs
-                return FetchOutcome.Done(UpdateCheckResult.UpToDate)
+                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.CHANNEL_UNAVAILABLE))
+            }
+            if (protectedRoute && res.code == 401) {
+                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.SIGN_IN_REQUIRED))
             }
             if (res.code == 403 || res.code == 429) {
                 return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED, "HTTP ${res.code}"))

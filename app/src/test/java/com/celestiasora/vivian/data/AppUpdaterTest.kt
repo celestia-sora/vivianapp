@@ -1,6 +1,10 @@
 package com.celestiasora.vivian.data
 
 import com.sun.net.httpserver.HttpServer
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -49,6 +53,24 @@ class AppUpdaterTest {
         assertFalse(AppUpdater.isVivianReleaseUrl(canonical, "v1.2.4"))
         assertFalse(AppUpdater.isVivianReleaseUrl(canonical + "?redirect=elsewhere", "v1.2.3"))
         assertFalse(AppUpdater.isVivianReleaseUrl(canonical.replace(".app/", ".app.example/"), "v1.2.3"))
+    }
+
+    @Test
+    fun privateChannelFailureIsNotReportedAsUpToDate() {
+        val store = InMemoryUpdateStore()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals(AppUpdater.DEFAULT_LATEST_RELEASE_URL, request.url.toString())
+            assertEquals("Bearer test-fixture-token", request.header("Authorization"))
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(404)
+                .message("Not found").body("{}".toResponseBody()).build()
+        }.build()
+        val result = AppUpdater(store, apiClient = client, vivianSession = { "test-fixture-token" })
+            .checkForUpdate("1.1.0", manual = true)
+        assertEquals(UpdateCheckResult.Error(UpdateErrorKind.CHANNEL_UNAVAILABLE), result)
+        assertEquals(0L, store.lastUpdateCheckAt)
+        assertEquals(UpdateCheckResult.Error(UpdateErrorKind.SIGN_IN_REQUIRED),
+            AppUpdater(store).checkForUpdate("1.1.0", manual = true))
     }
 
     @Test
