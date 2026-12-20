@@ -23,11 +23,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -306,20 +308,30 @@ internal fun NativeChatContent(
             }
         }
         Column(contentWidth.padding(start = 14.dp, end = 14.dp, bottom = 6.dp)) {
-            val message = state.errorBanner ?: if (micError) tr("chat.micPermission") else null
-            if (message != null) {
-                Row(
-                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(message, Modifier.weight(1f), color = tones.error, style = MaterialTheme.typography.bodySmall)
-                    if (state.lastFailedText != null) {
-                        TextButton(onClick = { feedback(); actions.retry() }, enabled = !state.sending) {
-                            Text(uiText("Retry", "ลองอีกครั้ง", "再試行", "다시 시도", "重试"), color = tones.action)
+            // Keep the keyboard/composer siblings stable when a retry row appears or disappears.
+            Box(Modifier.fillMaxWidth()) {
+                val message = state.errorBanner ?: if (micError) tr("chat.micPermission") else null
+                if (message != null) {
+                    Row(
+                        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(message, Modifier.weight(1f), color = tones.error, style = MaterialTheme.typography.bodySmall)
+                        Box {
+                            if (state.lastFailedText != null) {
+                                Box(
+                                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 44.dp).clip(CircleShape)
+                                        .clickable(enabled = !state.sending, onClick = { feedback(); actions.retry() })
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(uiText("Retry", "ลองอีกครั้ง", "再試行", "다시 시도", "重试"), color = tones.action)
+                                }
+                            }
                         }
-                    }
-                    IconButton(onClick = { micError = false; actions.clearError() }) {
-                        ChatGlyph(Glyph.Close, uiText("Dismiss error", "ปิดข้อความแจ้งเตือน", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
+                        IconButton(onClick = { micError = false; actions.clearError() }) {
+                            ChatGlyph(Glyph.Close, uiText("Dismiss error", "ปิดข้อความผิดพลาด", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
+                        }
                     }
                 }
             }
