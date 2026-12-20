@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -176,10 +177,20 @@ internal fun VivianWebMore(
                         field()
                     }
                 })
-            Box(Modifier.size(44.dp).then(if (query.isBlank()) Modifier else Modifier.clip(CircleShape)
-                .clickable(role = Role.Button) { haptic(H.Light); query = ""; focusRequester.requestFocus() }
-                .semantics { contentDescription = clear }.testTag("vivian-more-clear")), contentAlignment = Alignment.Center) {
-                if (query.isNotBlank()) WebIcon(WebGlyph.Close, palette.fg)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                if (query.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            query = ""
+                            haptic(H.Light)
+                            if (!searchFocused) focusRequester.requestFocus()
+                        },
+                        modifier = Modifier.fillMaxSize().testTag("vivian-more-clear")
+                            .semantics { contentDescription = clear },
+                    ) {
+                        WebIcon(WebGlyph.Close, palette.fg)
+                    }
+                }
             }
         }
     }
