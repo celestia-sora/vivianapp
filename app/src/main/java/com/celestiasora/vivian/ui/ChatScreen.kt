@@ -832,7 +832,7 @@ private fun ComposerPill(
 }
 
 @Composable
-private fun LiveCameraView(
+internal fun LiveCameraView(
     modifier: Modifier,
     onCaptureReady: (() -> Unit) -> Unit,
     onCaptureComplete: (Uri) -> Unit,

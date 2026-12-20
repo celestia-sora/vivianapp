@@ -601,10 +601,18 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(errorBanner = null, lastFailedText = null) }
     }
 
-    fun attachImage(uri: Uri, onPrepared: (Boolean) -> Unit = {}) {
+    fun attachImage(uri: Uri, onPrepared: (Boolean) -> Unit = {}) =
+        attachImageIfCurrent(uri, { true }, onPrepared)
+
+    /** Check the originating send on Main before a decoded camera frame can enter the shared draft. */
+    internal fun attachImageIfCurrent(uri: Uri, accept: () -> Boolean, onPrepared: (Boolean) -> Unit) {
         viewModelScope.launch {
             val prepared = withContext(Dispatchers.IO) {
                 ImageTools.prepareChatImage(getApplication(), uri)
+            }
+            if (!accept()) {
+                onPrepared(false)
+                return@launch
             }
             if (prepared == null) {
                 _state.update { it.copy(toast = tr("toast.openImage")) }

@@ -198,7 +198,7 @@ fun VivianCompanionNative(
     )
 }
 
-private class CompanionColors(dark: Boolean) {
+internal class CompanionColors(dark: Boolean) {
     val backdrop = if (dark) Color(0xFF19191B) else Color(0xFFFFF6FA)
     val horizon = if (dark) Color(0xFF343039) else Color(0xFFECE1E7)
     val glass = if (dark) Color(0xE6262629) else Color(0xF2FFFBFD)
@@ -266,7 +266,7 @@ private fun CompanionRound(colors: CompanionColors, icon: CompanionGlyph, label:
 }
 
 @Composable
-private fun CompanionComposer(
+internal fun CompanionComposer(
     value: String,
     onValueChange: (String) -> Unit,
     colors: CompanionColors,
@@ -275,7 +275,7 @@ private fun CompanionComposer(
     recording: Boolean,
     showSend: Boolean,
     onSend: () -> Unit,
-    onPhoto: () -> Unit,
+    onPhoto: (() -> Unit)?,
     onMic: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -283,7 +283,7 @@ private fun CompanionComposer(
     Surface(shape = shape, color = colors.glass, contentColor = colors.text) {
         Row(Modifier.fillMaxWidth().height(52.dp).border(1.dp, colors.stroke, shape).padding(horizontal = 3.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onPhoto, enabled = !busy, modifier = Modifier.size(48.dp)) {
+            if (onPhoto != null) IconButton(onPhoto, enabled = !busy, modifier = Modifier.size(48.dp)) {
                 CompanionIcon(CompanionGlyph.Plus, tr("chat.attachImage"), if (busy) colors.muted else colors.text)
             }
             BasicTextField(
@@ -316,7 +316,7 @@ private fun CompanionComposer(
 }
 
 @Composable
-private fun localCompanion(en: String, th: String, ja: String, ko: String, zh: String) = when (LocalUiLang.current) {
+internal fun localCompanion(en: String, th: String, ja: String, ko: String, zh: String) = when (LocalUiLang.current) {
     UiLang.EN -> en; UiLang.TH -> th; UiLang.JA -> ja; UiLang.KO -> ko; UiLang.ZH -> zh
 }
 
