@@ -141,7 +141,7 @@ fun NativeLoginScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(gatewayText("checking"), color = colors.muted, fontSize = 16.sp)
                 } else {
-                    Text("👋", fontSize = 32.sp, modifier = Modifier.clearIconSemantics())
+                    Text("✨", fontSize = 32.sp, modifier = Modifier.clearIconSemantics())
                     Spacer(Modifier.height(12.dp))
                     Text(
                         when (mode) {
