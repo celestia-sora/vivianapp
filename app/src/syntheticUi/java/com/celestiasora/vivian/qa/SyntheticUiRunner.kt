@@ -25,7 +25,10 @@ class SyntheticUiRunner : Instrumentation() {
     private var host: SyntheticUiHost? = null
 
     private var allowWired = false
+    private var onlyChat = false
+
     override fun onCreate(arguments: Bundle?) {
+        onlyChat = arguments?.getString("onlyChat") == "yes"
         super.onCreate(arguments)
         allowWired = arguments?.getString("allowQaPhone") == "yes"
         start()
@@ -45,6 +48,7 @@ class SyntheticUiRunner : Instrumentation() {
                 flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                     android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
+            if (!onlyChat) {
             started("signed-out gateway")
             val gateway = launch("gateway")
             requireNode(byText("Sign in to Vivian"))
@@ -191,6 +195,7 @@ class SyntheticUiRunner : Instrumentation() {
             passed()
 
             runOnMainSync { shell.finish() }
+            }
             started("focused Chat one-tap send, settled outgoing bubble and retry")
             val chat = launch("chat")
             val composer = { n: AccessibilityNodeInfo -> n.isEditable }
