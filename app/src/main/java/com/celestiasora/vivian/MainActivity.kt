@@ -69,12 +69,14 @@ private fun Root(vm: VivianViewModel) {
 
     LaunchedEffect(state.updateLaunchEvent) {
         val event = state.updateLaunchEvent ?: return@LaunchedEffect
-        vm.consumeUpdateLaunchEvent()
-        val intent = when (event.target) {
-            UpdateLaunchTarget.UNKNOWN_SOURCES_SETTINGS -> AppUpdater.unknownSourcesIntent(context)
-            UpdateLaunchTarget.INSTALL_APK -> event.apkFile?.let { AppUpdater.installApkIntent(context, it) }
-        } ?: return@LaunchedEffect
-        runCatching { context.startActivity(intent) }.onFailure { error ->
+        if (!vm.consumeUpdateLaunchEvent(event)) return@LaunchedEffect
+        runCatching {
+            val intent = when (event.target) {
+                UpdateLaunchTarget.UNKNOWN_SOURCES_SETTINGS -> AppUpdater.unknownSourcesIntent(context)
+                UpdateLaunchTarget.INSTALL_APK -> AppUpdater.installApkIntent(context, requireNotNull(event.apkFile))
+            }
+            context.startActivity(intent)
+        }.onFailure { error ->
             vm.reportInstallLaunchFailed(error.message ?: "Unable to launch installer")
         }
     }

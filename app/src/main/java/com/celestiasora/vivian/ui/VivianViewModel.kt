@@ -1,6 +1,7 @@
 package com.celestiasora.vivian.ui
 
 import android.app.Application
+import android.os.Trace
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -173,8 +174,11 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private var persistJob: Job? = null
     private var backgroundJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private val updateInstallGate = UpdateInstallGate<UpdateUiState>()
+    private val updateDownloadCallLock = Any()
     @Volatile
-    private var activeUpdateCall: Call? = null
+    private var updateDownloadGeneration = 0L
+    private var activeUpdateCall: Call? = null // guarded by updateDownloadCallLock
 
     private var conversationOffset: Int? = null
 
@@ -1543,35 +1547,38 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun recoverOrCheckUpdates() {
         val app = getApplication<Application>()
         val updatesDir = AppUpdater.updatesDir(app)
-        val awaitingPermission = settings.awaitingInstallPermission
-        val pending = withContext(Dispatchers.IO) {
-            updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, updatesDir)
-        }
-        if (awaitingPermission) {
+        val expected = _state.value.updateState
+        if (settings.awaitingInstallPermission) {
+            // Claim synchronously so MainActivity.onResume cannot start a second recovery.
             settings.awaitingInstallPermission = false
-            if (pending != null) {
-                val (release, file) = pending
-                if (AppUpdater.canRequestPackageInstalls(app)) {
-                    proceedToInstall(release, file)
-                } else {
-                    _state.update {
-                        it.copy(updateState = UpdateUiState.PermissionRequired(release, file, deniedAfterReturn = true))
-                    }
-                }
-                return
+            val handled = proceedToInstall(expected, deniedAfterReturn = true) {
+                updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, updatesDir)
             }
+            if (handled) return
+        } else {
+            withContext(Dispatchers.IO) { updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, updatesDir) }
         }
-        checkForUpdatesInternal(manual = false)
+        if (_state.value.updateState === expected) checkForUpdatesInternal(manual = false)
     }
 
-    fun checkForUpdates(manual: Boolean) {
-        if (_state.value.checkingUpdates || _state.value.updateState is UpdateUiState.Downloading) return
+    fun checkForUpdates(manual: Boolean) = traceUpdate("Vivian.UpdateCheck.tap") {
         viewModelScope.launch { checkForUpdatesInternal(manual) }
+        Unit
+    }
+
+    private inline fun <T> traceUpdate(section: String, action: () -> T): T {
+        Trace.beginSection(section)
+        return try {
+            action()
+        } finally {
+            Trace.endSection()
+        }
     }
 
     private suspend fun checkForUpdatesInternal(manual: Boolean) {
         val current = _state.value
-        if (current.checkingUpdates || current.updateState is UpdateUiState.Downloading) return
+        if (current.checkingUpdates || current.updateState is UpdateUiState.Downloading ||
+            current.updateLaunchEvent != null || updateInstallGate.busy) return
         val blocked = when {
             BuildConfig.DEBUG || BuildConfig.APPLICATION_ID != "com.celestiasora.vivian" -> UpdateErrorKind.PREVIEW_BUILD
             else -> null
@@ -1581,10 +1588,24 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _state.update { it.copy(checkingUpdates = true) }
-        val result = withContext(Dispatchers.IO) {
-            updater.checkForUpdate(BuildConfig.VERSION_NAME, manual = manual)
+        val result = try {
+            withContext(Dispatchers.IO) {
+                traceUpdate("Vivian.UpdateCheck.io") {
+                    updater.checkForUpdate(BuildConfig.VERSION_NAME, manual = manual)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            _state.update { it.copy(checkingUpdates = false) }
+            throw cancelled
+        } catch (_: Exception) {
+            // Unexpected disk/transport failures must not leave the Settings row permanently disabled.
+            UpdateCheckResult.Error(UpdateErrorKind.HTTP)
         }
-        _state.update { current ->
+        _state.update { next ->
+            if (next.updateState !== current.updateState || updateInstallGate.busy) {
+                return@update next.copy(checkingUpdates = false)
+            }
+            val current = next
             when (result) {
                 is UpdateCheckResult.Available -> current.copy(
                     checkingUpdates = false,
@@ -1608,13 +1629,16 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startUpdateDownload() {
-        val release = when (val current = _state.value.updateState) {
+        val state = _state.value
+        if (state.checkingUpdates || state.updateLaunchEvent != null || updateInstallGate.busy ||
+            updateDownloadJob?.isCompleted == false) return
+        val release = when (val current = state.updateState) {
             is UpdateUiState.Available -> current.release
             is UpdateUiState.Error -> current.release
             else -> null
         } ?: return
 
-        updateDownloadJob?.cancel()
+        val generation = synchronized(updateDownloadCallLock) { ++updateDownloadGeneration }
         updateDownloadJob = viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -1635,7 +1659,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                         onProgress = { downloaded, total ->
                             val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
                             _state.update { state ->
-                                if (state.updateState is UpdateUiState.Downloading) {
+                                if (updateDownloadGeneration == generation && state.updateState is UpdateUiState.Downloading) {
                                     state.copy(
                                         updateState = UpdateUiState.Downloading(
                                             release = release,
@@ -1649,60 +1673,104 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                             }
                         },
-                        onCallCreated = { activeUpdateCall = it },
+                        onCallCreated = { call ->
+                            val accepted = synchronized(updateDownloadCallLock) {
+                                (updateDownloadGeneration == generation).also { if (it) activeUpdateCall = call }
+                            }
+                            if (!accepted) call.cancel()
+                        },
                     )
                 }
-                activeUpdateCall = null
-                proceedToInstall(release, apkFile)
+                if (updateDownloadGeneration != generation) return@launch
+                val expected = _state.value.updateState
+                if (expected is UpdateUiState.Downloading && expected.release == release) {
+                    proceedToInstall(expected) { release to apkFile }
+                }
             } catch (_: CancellationException) {
-                activeUpdateCall = null
-                _state.update { it.copy(updateState = UpdateUiState.Idle) }
+                if (updateDownloadGeneration == generation) _state.update { it.copy(updateState = UpdateUiState.Idle) }
             } catch (error: UpdateDownloadException) {
-                activeUpdateCall = null
-                _state.update {
+                if (updateDownloadGeneration == generation) _state.update {
                     it.copy(updateState = UpdateUiState.Error(release = release, kind = error.kind, detail = error.message))
                 }
             } catch (error: Exception) {
-                activeUpdateCall = null
-                _state.update {
-                    it.copy(
-                        updateState = UpdateUiState.Error(
-                            release = release,
-                            kind = UpdateErrorKind.DOWNLOAD_FAILED,
-                            detail = error.message,
-                        )
-                    )
+                if (updateDownloadGeneration == generation) _state.update {
+                    it.copy(updateState = UpdateUiState.Error(release, UpdateErrorKind.DOWNLOAD_FAILED, error.message))
+                }
+            } finally {
+                synchronized(updateDownloadCallLock) {
+                    if (updateDownloadGeneration == generation) activeUpdateCall = null
                 }
             }
         }
     }
 
-    private fun proceedToInstall(release: AppReleaseInfo, apkFile: File, launch: Boolean = false) {
+    private data class InstallValidation(val release: AppReleaseInfo, val apk: File, val matches: Boolean, val permission: Boolean)
+
+    /**
+     * No disk inspection or PackageManager binder call on Main. Accept the result only if the same
+     * dialog is still visible; dismissing it or a new action must not reopen it or start an installer.
+     * Returns false only when a recovery had no pending target and normal startup may continue.
+     */
+    private suspend fun proceedToInstall(
+        expected: UpdateUiState,
+        launch: Boolean = false,
+        deniedAfterReturn: Boolean = false,
+        resolve: () -> Pair<AppReleaseInfo, File>?,
+    ): Boolean {
+        val state = _state.value
+        if (state.updateState !== expected || state.updateLaunchEvent != null || state.checkingUpdates) return true
+        val ticket = updateInstallGate.begin(expected) ?: return true
         val app = getApplication<Application>()
-        if (!AppUpdater.matchesInstalledPackage(app, apkFile)) {
-            reportInstallLaunchFailed("This APK cannot update the installed Vivian app. Its package, version or signing key does not match.")
-            return
-        }
-        if (AppUpdater.canRequestPackageInstalls(app)) {
-            _state.update {
-                it.copy(
-                    updateState = UpdateUiState.ReadyToInstall(release, apkFile),
-                    updateLaunchEvent = if (launch) UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apkFile) else null,
-                )
+        try {
+            val result = withContext(Dispatchers.IO) {
+                traceUpdate("Vivian.UpdateInstall.preflight") {
+                    val (release, apk) = resolve() ?: return@traceUpdate null
+                    val matches = AppUpdater.matchesInstalledPackage(app, apk)
+                    // If a device policy/PackageManager error prevents probing permission, stay closed.
+                    val permission = matches && runCatching { AppUpdater.canRequestPackageInstalls(app) }.getOrDefault(false)
+                    InstallValidation(release, apk, matches, permission)
+                }
             }
-        } else {
-            _state.update {
-                it.copy(updateState = UpdateUiState.PermissionRequired(release, apkFile, deniedAfterReturn = false))
+            val accepted = updateInstallGate.accepts(ticket, _state.value.updateState)
+            // Release the validation slot before emitting the handoff. There is no suspension between
+            // this check and writing the state, so an immediately running collector can claim it.
+            updateInstallGate.finish(ticket)
+            if (result == null) return !accepted
+            if (!accepted) return true
+            _state.update { current ->
+                if (current.updateState !== expected || current.updateLaunchEvent != null) return@update current
+                val (release, apk, matches, permission) = result
+                when {
+                    !matches -> current.copy(
+                        updateState = UpdateUiState.Error(
+                            release = release.takeIf { expected is UpdateUiState.ReadyToInstall || expected is UpdateUiState.PermissionRequired },
+                            kind = UpdateErrorKind.DOWNLOAD_FAILED,
+                            detail = "This APK cannot update the installed Vivian app. Its package, version or signing key does not match.",
+                        ),
+                    )
+                    !permission -> current.copy(updateState = UpdateUiState.PermissionRequired(release, apk, deniedAfterReturn))
+                    else -> current.copy(
+                        updateState = UpdateUiState.ReadyToInstall(release, apk),
+                        updateLaunchEvent = if (launch) UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apk) else null,
+                    )
+                }
             }
+            return true
+        } finally {
+            updateInstallGate.finish(ticket)
         }
     }
 
     fun cancelUpdateDownload() {
-        activeUpdateCall?.cancel()
-        activeUpdateCall = null
+        updateInstallGate.invalidate()
+        val call = synchronized(updateDownloadCallLock) {
+            ++updateDownloadGeneration
+            activeUpdateCall.also { activeUpdateCall = null }
+        }
+        call?.cancel()
+        // Keep the job handle until its IO has actually unwound so a retry cannot reuse its APK file.
         updateDownloadJob?.cancel()
-        updateDownloadJob = null
-        _state.update { it.copy(updateState = UpdateUiState.Idle) }
+        _state.update { it.copy(updateState = UpdateUiState.Idle, updateLaunchEvent = null) }
     }
 
     fun dismissUpdateDialog() {
@@ -1710,59 +1778,58 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             cancelUpdateDownload()
             return
         }
+        updateInstallGate.invalidate()
         settings.awaitingInstallPermission = false
-        _state.update { it.copy(updateState = UpdateUiState.Idle) }
+        _state.update { it.copy(updateState = UpdateUiState.Idle, updateLaunchEvent = null) }
     }
 
     fun onOpeningInstallSettings() {
-        settings.awaitingInstallPermission = true
+        val current = _state.value
+        if (current.updateState !is UpdateUiState.PermissionRequired || current.updateLaunchEvent != null ||
+            updateInstallGate.busy || settings.awaitingInstallPermission) return
         _state.update {
             it.copy(updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.UNKNOWN_SOURCES_SETTINGS))
         }
     }
 
     fun launchApkInstaller() {
-        val current = _state.value.updateState
-        val apkFile = when (current) {
-            is UpdateUiState.ReadyToInstall -> current.apkFile
-            is UpdateUiState.PermissionRequired -> current.apkFile
+        val expected = _state.value.updateState
+        val target = when (expected) {
+            is UpdateUiState.ReadyToInstall -> expected.release to expected.apkFile
+            is UpdateUiState.PermissionRequired -> expected.release to expected.apkFile
             else -> return
         }
-        val release = when (current) {
-            is UpdateUiState.ReadyToInstall -> current.release
-            is UpdateUiState.PermissionRequired -> current.release
-            else -> return
-        }
-        proceedToInstall(release, apkFile, launch = true)
+        viewModelScope.launch { proceedToInstall(expected, launch = true) { target } }
     }
 
     fun onAppResumed() {
+        updateInstallGate.installerReturned()
         if (!settings.awaitingInstallPermission) return
         settings.awaitingInstallPermission = false
+        val expected = _state.value.updateState
         viewModelScope.launch {
             val app = getApplication<Application>()
-            val current = _state.value.updateState
-            val target: Pair<AppReleaseInfo, File>? = when (current) {
-                is UpdateUiState.PermissionRequired -> current.release to current.apkFile
-                else -> withContext(Dispatchers.IO) {
-                    updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, AppUpdater.updatesDir(app))
-                }
-            }
-            if (target == null) return@launch
-            val (release, apkFile) = target
-            if (AppUpdater.canRequestPackageInstalls(app)) {
-                proceedToInstall(release, apkFile)
-            } else {
-                _state.update {
-                    it.copy(updateState = UpdateUiState.PermissionRequired(release, apkFile, deniedAfterReturn = true))
+            proceedToInstall(expected, deniedAfterReturn = true) {
+                when (expected) {
+                    is UpdateUiState.PermissionRequired -> expected.release to expected.apkFile
+                    else -> updater.recoverPendingUpdate(BuildConfig.VERSION_NAME, AppUpdater.updatesDir(app))
                 }
             }
         }
     }
 
-    fun consumeUpdateLaunchEvent() = _state.update { it.copy(updateLaunchEvent = null) }
+    /** A delayed Compose effect must not act on a replaced or dismissed launch event. */
+    fun consumeUpdateLaunchEvent(event: UpdateLaunchEvent): Boolean {
+        if (_state.value.updateLaunchEvent !== event) return false
+        if (event.target == UpdateLaunchTarget.INSTALL_APK && !updateInstallGate.installerOpened()) return false
+        if (event.target == UpdateLaunchTarget.UNKNOWN_SOURCES_SETTINGS) settings.awaitingInstallPermission = true
+        _state.update { it.copy(updateLaunchEvent = null) }
+        return true
+    }
 
     fun reportInstallLaunchFailed(message: String) {
+        updateInstallGate.installerReturned()
+        settings.awaitingInstallPermission = false
         val current = _state.value.updateState
         val release = when (current) {
             is UpdateUiState.ReadyToInstall -> current.release
@@ -1821,7 +1888,12 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private fun parseTheme(raw: String): ThemeMode = runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.DARK)
 
     override fun onCleared() {
-        activeUpdateCall?.cancel()
+        updateInstallGate.invalidate()
+        val call = synchronized(updateDownloadCallLock) {
+            ++updateDownloadGeneration
+            activeUpdateCall.also { activeUpdateCall = null }
+        }
+        call?.cancel()
         updateDownloadJob?.cancel()
         tts.release()
         recorder.cancel()
