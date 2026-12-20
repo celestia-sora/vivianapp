@@ -5,15 +5,20 @@ import android.animation.ValueAnimator
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.IntOffset
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,14 +73,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -103,6 +112,7 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 private data class ChatTones(
@@ -146,8 +156,32 @@ private fun uiText(en: String, th: String, ja: String, ko: String, zh: String): 
     UiLang.ZH -> zh
 }
 
-private data class SendFlight(val id: String, val conversationId: String, val from: Rect, val text: String, val photo: ImageBitmap?)
-private class ChatBounds { var composer: Rect? = null; var root = androidx.compose.ui.geometry.Offset.Zero }
+private data class SendFlight(val id: String, val conversationId: String, val from: Rect)
+private class ChatBounds { var composer: Rect? = null; var root = Offset.Zero }
+
+internal data class ChatBubblePlacement(val full: Rect, val visible: Rect)
+internal data class ChatSendGeometry(val target: Rect, val launch: Offset, val startScale: Float)
+
+private fun Rect.validFlightBounds() = left.isFinite() && top.isFinite() && right.isFinite() &&
+    bottom.isFinite() && width.isFinite() && height.isFinite() && width > 0f && height > 0f
+
+internal fun freezeChatSendGeometry(origin: Rect, placement: ChatBubblePlacement, root: Offset): ChatSendGeometry? {
+    val full = placement.full
+    val visible = placement.visible
+    if (!origin.validFlightBounds() || !full.validFlightBounds() || !visible.validFlightBounds() ||
+        !root.x.isFinite() || !root.y.isFinite()
+    ) return null
+    if (abs(full.left - visible.left) > .5f || abs(full.top - visible.top) > .5f ||
+        abs(full.right - visible.right) > .5f || abs(full.bottom - visible.bottom) > .5f
+    ) return null
+    val target = full.translate(Offset(-root.x, -root.y))
+    val launch = Offset(origin.right - full.right, origin.center.y - full.center.y)
+    if (!target.validFlightBounds() || !launch.x.isFinite() || !launch.y.isFinite()) return null
+    val startScale = minOf(origin.width / full.width, origin.height / full.height).coerceIn(.83f, .96f)
+    return ChatSendGeometry(target, launch, startScale)
+}
+
+private const val SendPlacementWaitMillis = 96L
 
 /** Native chat only. Companion owns the camera and its existing full-screen presentation. */
 @Composable
@@ -188,8 +222,6 @@ internal fun NativeChatContent(
     val bounds = remember { ChatBounds() }
     val photos = remember(state.token) { mutableStateMapOf<String, ImageBitmap>() }
     var flight by remember { mutableStateOf<SendFlight?>(null) }
-    var destination by remember { mutableStateOf<Rect?>(null) }
-    val progress = remember(flight?.id) { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
     val motion = ValueAnimator.areAnimatorsEnabled()
     fun feedback() = haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -200,7 +232,6 @@ internal fun NativeChatContent(
     val canSend = canUseInput && !state.sending && !preparing && (state.input.isNotBlank() || state.attachment != null)
     fun send() {
         if (!canSend) return
-        val caption = state.input.trim()
         val photo = state.attachment?.preview
         val origin = bounds.composer
         val id = actions.send() ?: return
@@ -209,8 +240,9 @@ internal fun NativeChatContent(
             if (photos.size >= 8) photos.keys.firstOrNull()?.let { photos.remove(it) }
             photos[id] = photo
         }
-        destination = null
-        flight = if (motion && origin != null) SendFlight(id, state.conversationId, origin, caption, photo) else null
+        flight = if (ValueAnimator.areAnimatorsEnabled() && origin?.validFlightBounds() == true) {
+            SendFlight(id, state.conversationId, origin)
+        } else null
         listState.requestScrollToItem(0)
     }
     val wasRecording by rememberUpdatedState(state.recording)
@@ -232,21 +264,45 @@ internal fun NativeChatContent(
     }
 
     val flightId = flight?.id
-    val hasTarget = flight?.let { active ->
-        (active.conversationId.isBlank() || active.conversationId == state.conversationId) &&
-            !state.loadingMessages && state.messages.any { it.id == active.id }
-    } == true
-    LaunchedEffect(flightId, hasTarget, motion) {
-        if (flightId != null && (!hasTarget || !motion)) flight = null
-    }
-    LaunchedEffect(flightId, destination != null) {
+    val progress = remember(flightId) { Animatable(0f) }
+    var measured by remember(flightId) { mutableStateOf<ChatBubblePlacement?>(null) }
+    var frozen by remember(flightId) { mutableStateOf<Pair<ChatBubblePlacement, ChatSendGeometry>?>(null) }
+    val targetMessage = flight?.takeIf {
+        (it.conversationId.isBlank() || it.conversationId == state.conversationId) && !state.loadingMessages
+    }?.let { active -> state.messages.firstOrNull { it.id == active.id && it.role == "user" && !it.pending } }
+    val currentCanFly by rememberUpdatedState(targetMessage != null)
+    val currentList by rememberUpdatedState(listState)
+    val visibleFlight = frozen?.takeIf {
+        motion && targetMessage != null && measured == it.first && !listState.isScrollInProgress
+    }?.second
+
+    LaunchedEffect(flightId, motion) {
         val active = flight ?: return@LaunchedEffect
-        if (destination == null) delay(450)
-        else progress.animateTo(1f, tween(370, easing = BubbleArrival))
-        if (flight?.id == active.id) flight = null
+        try {
+            if (!motion) return@LaunchedEffect
+            // Real messages are visible throughout measurement. A late, clipped or moving target
+            // skips the optional animation rather than delaying the outgoing message.
+            val placement = withTimeoutOrNull(SendPlacementWaitMillis) {
+                snapshotFlow { measured }.filterNotNull().first()
+            } ?: return@LaunchedEffect
+            val root = bounds.root
+            val geometry = freezeChatSendGeometry(active.from, placement, root) ?: return@LaunchedEffect
+            withFrameNanos { }
+            if (flight?.id != active.id || !currentCanFly || currentList.isScrollInProgress ||
+                measured != placement || bounds.root != root
+            ) return@LaunchedEffect
+            frozen = placement to geometry
+            progress.animateTo(1f, tween(295, easing = BubbleArrival))
+        } finally {
+            if (flight?.id == active.id) flight = null
+        }
+    }
+    LaunchedEffect(flightId, frozen, visibleFlight) {
+        // Once interrupted, never re-show the animation if a row scrolls back into position.
+        if (frozen != null && visibleFlight == null && flight?.id == flightId) flight = null
     }
 
-    Box(modifier.fillMaxSize().onGloballyPositioned { bounds.root = it.boundsInRoot().topLeft }) {
+    Box(modifier.fillMaxSize().onGloballyPositioned { bounds.root = it.positionInRoot() }) {
     Column(
         Modifier.fillMaxSize().background(tones.background).statusBarsPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -299,10 +355,11 @@ internal fun NativeChatContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.messages.asReversed(), key = { it.id }) { message ->
-                        val moving = message.id == flightId
-                        NativeChatBubble(message, tones, motion, photos[message.id], moving) {
-                            if (moving && it.width > 0 && it.height > 0) destination = it
-                        }
+                        val track = message.id == targetMessage?.id
+                        NativeChatBubble(
+                            message, tones, motion, photos[message.id], hidePixels = track && visibleFlight != null,
+                            onPlacement = if (track) { placement -> measured = placement } else null,
+                        )
                     }
                 }
             }
@@ -428,18 +485,9 @@ internal fun NativeChatContent(
         }
     }
 
-    val active = flight
-    val target = destination
-    if (active != null && target != null && hasTarget) {
-        val density = LocalDensity.current
-        val p = progress.value.coerceIn(0f, 1f)
-        fun mix(from: Float, to: Float) = from + (to - from) * p
-        val x = mix(active.from.left, target.left) - bounds.root.x
-        val y = mix(active.from.top, target.top) - bounds.root.y
-        val w = with(density) { mix(active.from.width, target.width).toDp() }
-        val h = with(density) { mix(active.from.height, target.height).toDp() }
-        ChatBubbleBody(active.text, active.photo, true, tones, Modifier
-            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(w, h).testTag("vivian-chat-flight").semantics { hideFromAccessibility() })
+    if (visibleFlight != null && targetMessage != null) {
+        val photo = photos[targetMessage.id]
+        ChatSendFlight(visibleFlight, progress, outgoingChatText(targetMessage, photo), photo, tones)
     }
     }
 }
@@ -477,27 +525,71 @@ private fun ChatGreeting(modifier: Modifier, tones: ChatTones, motion: Boolean) 
 }
 
 private val ChatArrival = CubicBezierEasing(0.18f, 0.82f, 0.24f, 1f)
-private val BubbleArrival = CubicBezierEasing(0.18f, 0.84f, 0.28f, 1.08f)
+private val BubbleArrival = CubicBezierEasing(0.20f, 0.82f, 0.27f, 1.04f)
+
+@Composable
+private fun outgoingChatText(message: ChatMessage, photo: ImageBitmap?): String =
+    if (photo != null && message.text == tr("chat.imageSent")) "" else message.text
+
+@Composable
+private fun ChatSendFlight(
+    geometry: ChatSendGeometry,
+    progress: Animatable<Float, *>,
+    text: String,
+    photo: ImageBitmap?,
+    tones: ChatTones,
+) {
+    val density = LocalDensity.current
+    val target = geometry.target
+    val offset = IntOffset(target.left.roundToInt(), target.top.roundToInt())
+    val width = with(density) { target.width.toDp() }
+    val height = with(density) { target.height.toDp() }
+    ChatBubbleBody(
+        text, photo, true, tones,
+        Modifier.offset { offset }.size(width, height)
+            .graphicsLayer {
+                // Layout and wrapping are frozen at the real bubble's exact size. Only the
+                // graphics layer moves, so an image or multi-line caption never reflows in flight.
+                val remaining = 1f - progress.value
+                val scale = 1f + (geometry.startScale - 1f) * remaining
+                transformOrigin = TransformOrigin(1f, .5f)
+                scaleX = scale
+                scaleY = scale
+                translationX = target.left - offset.x + geometry.launch.x * remaining
+                translationY = target.top - offset.y + geometry.launch.y * remaining
+            }
+            .testTag("vivian-chat-flight")
+            .clearAndSetSemantics { hideFromAccessibility() },
+        decorative = true,
+    )
+}
 
 @Composable
 private fun NativeChatBubble(
-    message: ChatMessage, tones: ChatTones, motion: Boolean, photo: ImageBitmap?, hidden: Boolean,
-    onBounds: (Rect) -> Unit,
+    message: ChatMessage, tones: ChatTones, motion: Boolean, photo: ImageBitmap?, hidePixels: Boolean,
+    onPlacement: ((ChatBubblePlacement?) -> Unit)?,
 ) {
     val outgoing = message.role == "user"
-    val text = if (outgoing) {
-        if (photo != null && message.text == tr("chat.imageSent")) "" else message.text
-    } else displayChatReply(message.text)
+    val text = if (outgoing) outgoingChatText(message, photo) else displayChatReply(message.text)
     if (!message.pending && !outgoing && text.isBlank()) return
+    val placementModifier = if (onPlacement != null) {
+        val report by rememberUpdatedState(onPlacement)
+        DisposableEffect(message.id) { onDispose { report(null) } }
+        Modifier.onGloballyPositioned {
+            val full = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+            report(ChatBubblePlacement(full, it.boundsInRoot()))
+        }.drawWithContent {
+            // Keep the real row's accessibility node intact even while the decorative layer flies.
+            if (!hidePixels) drawContent()
+        }
+    } else Modifier
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
         if (message.pending) {
             ChatThinking(Modifier.clip(RoundedCornerShape(22.dp)).background(tones.incoming), tones.muted, motion)
         } else {
             ChatBubbleBody(text, photo, outgoing, tones, Modifier.testTag("vivian-chat-message-${message.id}")
                 .fillMaxWidth(.86f).wrapContentWidth(if (outgoing) Alignment.End else Alignment.Start)
-                .graphicsLayer { alpha = if (hidden) 0f else 1f }
-                .then(if (hidden) Modifier.semantics { hideFromAccessibility() } else Modifier)
-                .onGloballyPositioned { onBounds(it.boundsInRoot()) })
+                .then(placementModifier))
         }
     }
 }
@@ -508,14 +600,17 @@ private val unfinishedVoiceTag = Regex("""(?im)^\[(?:slight|playful|annoy|sigh|c
 internal fun displayChatReply(raw: String): String = raw.replace(voiceTag, "").replace(unfinishedVoiceTag, "").trim()
 
 @Composable
-private fun ChatBubbleBody(text: String, photo: ImageBitmap?, outgoing: Boolean, tones: ChatTones, modifier: Modifier) {
+private fun ChatBubbleBody(
+    text: String, photo: ImageBitmap?, outgoing: Boolean, tones: ChatTones, modifier: Modifier,
+    decorative: Boolean = false,
+) {
     Column(
         modifier.clip(RoundedCornerShape(22.dp)).background(if (outgoing) tones.outgoing else tones.incoming)
             .padding(horizontal = if (photo == null) 15.dp else 6.dp, vertical = if (photo == null) 10.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (photo != null) Image(
-            bitmap = photo, contentDescription = tr("chat.imageWord"), contentScale = ContentScale.Fit,
+            bitmap = photo, contentDescription = if (decorative) null else tr("chat.imageWord"), contentScale = ContentScale.Fit,
             modifier = Modifier.size(width = 224.dp, height = 152.dp).clip(RoundedCornerShape(16.dp)),
         )
         if (text.isNotBlank()) Text(text, Modifier.padding(horizontal = if (photo == null) 0.dp else 9.dp),
