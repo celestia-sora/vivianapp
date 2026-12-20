@@ -10,7 +10,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,11 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -34,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -52,7 +48,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +91,9 @@ internal fun VivianCompanionNative(
     val colors = CompanionColors(dark)
     val live = cameraLayer != null
     val attachments = rememberCompanionAttachments(actions)
-    var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showAttachmentMenu by remember { mutableStateOf(false) }
+    var attachmentAnchor by remember { mutableStateOf<Rect?>(null) }
+    var launchAfterRetract by remember { mutableStateOf<(() -> Unit)?>(null) }
     var micDenied by remember { mutableStateOf(false) }
     val canEdit = !state.loadingMessages && !state.recording && !state.transcribing &&
         !attachments.pending && !liveBusy
@@ -104,12 +101,16 @@ internal fun VivianCompanionNative(
     val ready = state.input.isNotBlank() || state.attachment != null
     val lastRecording by rememberUpdatedState(state.recording)
     val latestActions by rememberUpdatedState(actions)
-    fun tap() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     fun send() {
         if (!canAct) return
         if (live && state.attachment == null) {
-            if (liveReady) { tap(); onLiveFrame(true) }
-        } else if (ready) { tap(); actions.send() }
+            if (liveReady) onLiveFrame(true)
+        } else if (ready) actions.send()
+    }
+
+    fun chooseAttachment(action: () -> Unit) {
+        launchAfterRetract = action
+        showAttachmentMenu = false
     }
 
     DisposableEffect(Unit) { onDispose { if (lastRecording) latestActions.cancelRecording() } }
@@ -118,15 +119,15 @@ internal fun VivianCompanionNative(
         if (granted && canAct) latestActions.startRecording()
     }
 
+    Box(modifier.fillMaxSize()) {
     CompanionCanvas(
-        modifier = modifier, colors = colors, scene = scene, modelStill = modelStill,
+        modifier = Modifier.fillMaxSize(), colors = colors, scene = scene, modelStill = modelStill,
         modelLayer = modelLayer, cameraLayer = cameraLayer,
         header = {
             CompanionHeader(
-                colors, { tap(); onOpenMenu() }, live,
+                colors, onOpenMenu, live,
                 cameraEnabled = !cameraOpening && (live || (!state.recording && !state.transcribing)),
-                camera = { tap(); onToggleCamera() },
-                call = onCall?.let { action -> { tap(); action() } },
+                camera = onToggleCamera, call = onCall,
             )
         },
         overlay = { compact ->
@@ -172,8 +173,7 @@ internal fun VivianCompanionNative(
                         Text(notice, Modifier.weight(1f).padding(start = 13.dp, end = 4.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, maxLines = 3,
                             overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = {
-                            tap()
+                        VivianGrowthButton(action = {
                             when {
                                 liveNotice != null -> dismissLiveNotice()
                                 attachments.notice != null -> attachments.clearNotice()
@@ -191,7 +191,7 @@ internal fun VivianCompanionNative(
                     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Image(it.preview, tr("chat.imageWord"), Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
                         Text(tr("chat.attached"), Modifier.weight(1f).padding(horizontal = 9.dp), fontSize = 13.sp)
-                        IconButton(onClick = { tap(); actions.clearAttachment() }, enabled = !state.sending && !attachments.pending && !liveBusy) {
+                        VivianGrowthButton(action = actions.clearAttachment, enabled = !state.sending && !attachments.pending && !liveBusy) {
                             CompanionIcon(CompanionGlyph.Close, localCompanion("Remove photo", "เอารูปออก", "写真を外す", "사진 삭제", "移除照片"))
                         }
                     }
@@ -219,14 +219,14 @@ internal fun VivianCompanionNative(
                 editable = canEdit, busy = !canAct, recording = state.recording,
                 showSend = live || ready, sendEnabled = !live || state.attachment != null || liveReady,
                 onSend = ::send,
-                onAttach = {
-                    tap()
-                    keyboard?.hide()
-                    focusManager.clearFocus()
-                    showAttachmentSheet = true
+                onImeSend = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    send()
                 },
+                onAttach = { if (attachmentAnchor != null) showAttachmentMenu = true },
+                attachEnabled = launchAfterRetract == null,
+                onAttachAnchor = { attachmentAnchor = it },
                 onMic = if (!actions.micEnabled) null else ({
-                    tap()
                     if (state.recording) {
                         if (live && state.attachment == null) {
                             val conversationId = actions.current().conversationId
@@ -244,20 +244,25 @@ internal fun VivianCompanionNative(
             )
         },
     )
-    if (showAttachmentSheet) {
-        CompanionAttachmentSheet(
-            colors = colors, dismiss = { showAttachmentSheet = false },
-            takePhotoEnabled = canAct && (!live || liveReady),
-            onDocument = { showAttachmentSheet = false; tap(); if (canAct) attachments.document() },
-            onCamera = {
-                showAttachmentSheet = false
-                tap()
-                if (canAct) {
-                    if (live) onLiveFrame(false) else attachments.camera()
-                }
-            },
-            onGallery = { showAttachmentSheet = false; tap(); if (canAct) attachments.gallery() },
-        )
+    CompanionAttachmentMenu(
+        open = showAttachmentMenu,
+        anchor = attachmentAnchor,
+        modifier = Modifier.matchParentSize().statusBarsPadding().imePadding(),
+        colors = colors, dismiss = { showAttachmentMenu = false },
+        takePhotoEnabled = canAct && (!live || liveReady),
+        onClosed = {
+            val launch = launchAfterRetract
+            launchAfterRetract = null
+            if (launch != null && canAct) {
+                keyboard?.hide()
+                focusManager.clearFocus()
+                launch()
+            }
+        },
+        onDocument = { chooseAttachment(attachments.document) },
+        onCamera = { chooseAttachment { if (live) onLiveFrame(false) else attachments.camera() } },
+        onGallery = { chooseAttachment(attachments.gallery) },
+    )
     }
 }
 
@@ -346,56 +351,56 @@ private fun CompanionRound(
     colors: CompanionColors, icon: CompanionGlyph, label: String, action: () -> Unit,
     enabled: Boolean = true, modifier: Modifier = Modifier,
 ) {
-    Surface(shape = CircleShape, color = colors.glass, contentColor = colors.text) {
-        IconButton(action, modifier = modifier.size(48.dp).border(1.dp, colors.stroke, CircleShape), enabled = enabled) {
+    VivianGrowthButton(action, modifier, enabled) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).background(colors.glass).border(1.dp, colors.stroke, CircleShape),
+            contentAlignment = Alignment.Center) {
             CompanionIcon(icon, label, if (enabled) colors.text else colors.muted)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CompanionAttachmentSheet(
-    colors: CompanionColors, dismiss: () -> Unit, takePhotoEnabled: Boolean,
+private fun CompanionAttachmentMenu(
+    open: Boolean, anchor: Rect?, modifier: Modifier, colors: CompanionColors,
+    dismiss: () -> Unit, onClosed: () -> Unit, takePhotoEnabled: Boolean,
     onDocument: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = colors.backdrop, contentColor = colors.text,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 12.dp)
-            .testTag("vivian-companion-attachment-sheet"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(localCompanion("Add to chat", "เพิ่มในแชต", "チャットに追加", "채팅에 추가", "添加到聊天"),
-                Modifier.padding(start = 8.dp, bottom = 7.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            CompanionAttachmentChoice(
-                colors, CompanionGlyph.File, "vivian-attach-file",
-                localCompanion("Attach file", "แนบไฟล์", "ファイルを添付", "파일 첨부", "附加文件"), action = onDocument,
-            )
-            CompanionAttachmentChoice(
-                colors, CompanionGlyph.PhotoCamera, "vivian-take-photo",
-                localCompanion("Take photo", "ถ่ายรูป", "写真を撮る", "사진 찍기", "拍照"),
-                enabled = takePhotoEnabled, action = onCamera,
-            )
-            CompanionAttachmentChoice(
-                colors, CompanionGlyph.Picture, "vivian-choose-image",
-                localCompanion("Choose image", "เลือกรูป", "画像を選択", "이미지 선택", "选择图片"), action = onGallery,
-            )
+    val title = localCompanion("Add to chat", "เพิ่มในแชต", "チャットに追加", "채팅에 추가", "添加到聊天")
+    VivianSourceMenu(
+        open, anchor, title, colors.glass, colors.stroke, 272.dp, modifier,
+        onDismiss = dismiss, onClosed = onClosed,
+    ) { active ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp)
+            .testTag("vivian-companion-attachment-sheet")) {
+            Row(Modifier.fillMaxWidth().padding(start = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), color = colors.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                VivianGrowthButton(dismiss, enabled = active) {
+                    CompanionIcon(CompanionGlyph.Close, localCompanion("Close attachment menu", "ปิดเมนูไฟล์แนบ",
+                        "添付メニューを閉じる", "첨부 메뉴 닫기", "关闭附件菜单"), colors.muted)
+                }
+            }
+            CompanionAttachmentChoice(colors, CompanionGlyph.File, "vivian-attach-file",
+                localCompanion("Attach file", "แนบไฟล์", "ファイルを添付", "파일 첨부", "附加文件"), active, onDocument)
+            CompanionAttachmentChoice(colors, CompanionGlyph.PhotoCamera, "vivian-take-photo",
+                localCompanion("Take photo", "ถ่ายรูป", "写真を撮る", "사진 찍기", "拍照"), active && takePhotoEnabled, onCamera)
+            CompanionAttachmentChoice(colors, CompanionGlyph.Picture, "vivian-choose-image",
+                localCompanion("Choose image", "เลือกรูป", "画像を選択", "이미지 선택", "选择图片"), active, onGallery)
         }
     }
 }
 
 @Composable
 private fun CompanionAttachmentChoice(
-    colors: CompanionColors, glyph: CompanionGlyph, tag: String, label: String, enabled: Boolean = true, action: () -> Unit,
+    colors: CompanionColors, glyph: CompanionGlyph, tag: String, label: String, enabled: Boolean, action: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(17.dp))
-            .background(colors.glass).clickable(enabled = enabled, role = Role.Button, onClick = action)
-            .testTag(tag).padding(horizontal = 13.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CompanionIcon(glyph, null, if (enabled) colors.action else colors.muted)
-        Text(label, color = if (enabled) colors.text else colors.muted, fontSize = 16.sp)
+    VivianGrowthAction(action, Modifier.fillMaxWidth().testTag(tag), enabled) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompanionIcon(glyph, null, if (enabled) colors.action else colors.muted)
+            Text(label, color = if (enabled) colors.text else colors.muted, fontSize = 16.sp)
+        }
     }
 }
 
@@ -412,13 +417,16 @@ private fun CompanionComposer(
     onAttach: () -> Unit,
     onMic: (() -> Unit)?,
     sendEnabled: Boolean = true,
+    onImeSend: () -> Unit = onSend,
+    onAttachAnchor: ((Rect) -> Unit)? = null,
+    attachEnabled: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(28.dp)
     Surface(Modifier.testTag("vivian-companion-composer"), shape = shape, color = colors.glass, contentColor = colors.text) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).border(1.dp, colors.stroke, shape).padding(horizontal = 3.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onAttach, enabled = !busy, modifier = Modifier.size(48.dp).testTag("vivian-companion-attach")) {
+            VivianGrowthButton(onAttach, Modifier.testTag("vivian-companion-attach"), !busy && attachEnabled, onAttachAnchor) {
                 CompanionIcon(CompanionGlyph.Plus, localCompanion("Add attachment", "เพิ่มไฟล์แนบ", "添付を追加", "첨부 추가", "添加附件"),
                     if (busy) colors.muted else colors.text)
             }
@@ -426,7 +434,7 @@ private fun CompanionComposer(
                 value, onValueChange, Modifier.weight(1f).padding(vertical = 8.dp).onFocusChanged { focused = it.isFocused },
                 enabled = editable, maxLines = 3, textStyle = TextStyle(fontSize = 16.sp, color = colors.text),
                 cursorBrush = SolidColor(colors.action), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (showSend && !busy && sendEnabled) onSend() }),
+                keyboardActions = KeyboardActions(onSend = { if (showSend && !busy && sendEnabled) onImeSend() }),
                 decorationBox = { field ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                         field()
@@ -437,11 +445,11 @@ private fun CompanionComposer(
                     }
                 },
             )
-            IconButton(onMic ?: {}, enabled = onMic != null && (!busy || recording), modifier = Modifier.size(48.dp)) {
+            VivianGrowthButton(onMic ?: {}, enabled = onMic != null && (!busy || recording)) {
                 CompanionIcon(if (recording) CompanionGlyph.Stop else CompanionGlyph.Mic,
                     tr(if (recording) "chat.stop" else "chat.mic"), if (onMic == null || (busy && !recording)) colors.muted else colors.text)
             }
-            if (showSend) IconButton(onSend, enabled = !busy && sendEnabled, modifier = Modifier.size(48.dp)) {
+            if (showSend) VivianGrowthButton(onSend, enabled = !busy && sendEnabled) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(if (busy || !sendEnabled) colors.stroke else colors.action),
                     contentAlignment = Alignment.Center) {
                     CompanionIcon(CompanionGlyph.Up, tr("chat.send"), if (busy || !sendEnabled) colors.text else colors.onAction)

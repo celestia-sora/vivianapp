@@ -22,14 +22,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -284,20 +286,26 @@ internal fun NativeAvatar3D(
         val onOpen by rememberUpdatedState(onOpenCharacter)
         var view by remember { mutableStateOf<NativeAvatarView?>(null) }
         var hold by remember { mutableStateOf<IntOffset?>(null) }
+        var stageOrigin by remember { mutableStateOf(Offset.Zero) }
+        var toolsOpen by remember { mutableStateOf(false) }
+        var openCharacterAfterRetract by remember { mutableStateOf(false) }
         var vertices by remember { mutableStateOf(0) }
         var failed by remember { mutableStateOf(false) }
         val motion = ValueAnimator.areAnimatorsEnabled()
         LaunchedEffect(view, resetKey) { if (resetKey != 0) view?.resetPlacement() }
 
-        BoxWithConstraints(modifier.testTag("vivian-avatar3d-frame")) {
+        Box(modifier.testTag("vivian-avatar3d-frame").onGloballyPositioned { stageOrigin = it.positionInRoot() }) {
             if (!failed) AndroidView(
                 factory = { context ->
                     NativeAvatarView(context, model, studio, onStatus = {
                         failed = it == null
                         vertices = it ?: 0
                     }, onHold = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        hold = it
+                        if (hold == null) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            hold = it
+                            toolsOpen = true
+                        }
                     }).also { view = it }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -325,39 +333,44 @@ internal fun NativeAvatar3D(
                         Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            hold?.let { at ->
-                val width = minOf(maxWidth, 226.dp)
-                val height = if (onOpen == null) 56.dp else 109.dp
-                val density = LocalDensity.current
-                val x = (at.x.dp - width / 2).coerceIn(0.dp, (maxWidth - width).coerceAtLeast(0.dp))
-                val y = (at.y.dp - height - 9.dp).coerceIn(0.dp, (maxHeight - height).coerceAtLeast(0.dp))
-                val offset = with(density) { IntOffset(x.roundToPx(), y.roundToPx()) }
-                Popup(
-                    alignment = Alignment.TopStart, offset = offset, onDismissRequest = { hold = null },
-                    properties = PopupProperties(focusable = true, clippingEnabled = true),
-                ) {
-                    Surface(
-                        Modifier.width(width).testTag("vivian-avatar3d-tools"),
-                        shape = RoundedCornerShape(19.dp), color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 5.dp, shadowElevation = 9.dp,
-                    ) {
-                        Column {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                IconButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); view?.zoom(-1) }) {
-                                    Icon(Icons.Rounded.Remove, localCompanion("Zoom out", "ซูมออก", "縮小", "축소", "缩小"))
-                                }
-                                IconButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); view?.resetPlacement() }) {
-                                    Icon(Icons.Rounded.CenterFocusStrong, localCompanion("Reset position", "คืนตำแหน่ง", "位置をリセット", "위치 초기화", "重置位置"))
-                                }
-                                IconButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); view?.zoom(1) }) {
-                                    Icon(Icons.Rounded.Add, localCompanion("Zoom in", "ซูมเข้า", "拡大", "확대", "放大"))
-                                }
-                            }
-                            onOpen?.let { action ->
-                                TextButton(onClick = { hold = null; action() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                                    Text(localCompanion("Character settings", "ตั้งค่าตัวละคร", "キャラクター設定", "캐릭터 설정", "角色设置"))
-                                }
-                            }
+            val density = LocalDensity.current
+            val anchor = hold?.let { point -> with(density) {
+                val center = stageOrigin + Offset(point.x.dp.toPx(), point.y.dp.toPx())
+                val radius = 11.dp.toPx()
+                Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius)
+            } }
+            val title = localCompanion("Avatar tools", "เครื่องมือตัวละคร", "アバターツール", "캐릭터 도구", "角色工具")
+            VivianSourceMenu(
+                toolsOpen, anchor, title, MaterialTheme.colorScheme.surface,
+                MaterialTheme.colorScheme.outline.copy(alpha = .30f), 222.dp, Modifier.matchParentSize(),
+                onDismiss = { toolsOpen = false },
+                onClosed = {
+                    hold = null
+                    if (openCharacterAfterRetract) {
+                        openCharacterAfterRetract = false
+                        onOpen?.invoke()
+                    }
+                },
+            ) { active ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 3.dp)
+                    .testTag("vivian-avatar3d-tools")) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        VivianGrowthButton({ view?.zoom(-1) }, enabled = active) {
+                            Icon(Icons.Rounded.Remove, localCompanion("Zoom out", "ซูมออก", "縮小", "축소", "缩小"))
+                        }
+                        VivianGrowthButton({ view?.resetPlacement() }, enabled = active) {
+                            Icon(Icons.Rounded.CenterFocusStrong, localCompanion("Reset position", "คืนตำแหน่ง",
+                                "位置をリセット", "위치 초기화", "重置位置"))
+                        }
+                        VivianGrowthButton({ view?.zoom(1) }, enabled = active) {
+                            Icon(Icons.Rounded.Add, localCompanion("Zoom in", "ซูมเข้า", "拡大", "확대", "放大"))
+                        }
+                    }
+                    if (onOpen != null) {
+                        VivianGrowthAction(action = { openCharacterAfterRetract = true; toolsOpen = false },
+                            modifier = Modifier.fillMaxWidth(), enabled = active) {
+                            Text(localCompanion("Character settings", "ตั้งค่าตัวละคร", "キャラクター設定", "캐릭터 설정", "角色设置"),
+                                Modifier.padding(horizontal = 12.dp, vertical = 13.dp), color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
