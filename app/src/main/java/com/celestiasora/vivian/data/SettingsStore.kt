@@ -77,6 +77,10 @@ class SettingsStore(context: Context) : UpdateMetadataStore {
         get() = prefs.getLong(KEY_UPDATE_LAST_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_UPDATE_LAST_CHECK, value).apply()
 
+    override var updateBackoffUntil: Long
+        get() = prefs.getLong(KEY_UPDATE_BACKOFF, 0L)
+        set(value) = prefs.edit().putLong(KEY_UPDATE_BACKOFF, value).apply()
+
     override var updateEtag: String?
         get() = prefs.getString(KEY_UPDATE_ETAG, null)
         set(value) = prefs.edit().putString(KEY_UPDATE_ETAG, value).apply()
@@ -204,9 +208,10 @@ class SettingsStore(context: Context) : UpdateMetadataStore {
         private const val KEY_TEXTURE_QUALITY = "texture_quality"
         private const val KEY_ACTIVE_EXPRESSIONS = "active_expressions"
         private const val KEY_CHAT = "chat_cache"
-        private const val KEY_UPDATE_LAST_CHECK = "update_last_check_at"
-        private const val KEY_UPDATE_ETAG = "update_etag"
-        private const val KEY_UPDATE_CACHED_JSON = "update_cached_json"
+        private const val KEY_UPDATE_LAST_CHECK = "public_update_last_check_at"
+        private const val KEY_UPDATE_BACKOFF = "public_update_rate_limited_until"
+        private const val KEY_UPDATE_ETAG = "public_update_etag"
+        private const val KEY_UPDATE_CACHED_JSON = "public_update_cached_json"
         private const val KEY_PENDING_UPDATE_PATH = "pending_update_path"
         private const val KEY_PENDING_UPDATE_VERSION = "pending_update_version"
         private const val KEY_PENDING_UPDATE_SHA256 = "pending_update_sha256"

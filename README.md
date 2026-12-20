@@ -136,7 +136,14 @@ reply, then the spoken audio. Text chat remains usable if TTS fails.
 
 ## Release & Self-Update
 
-The app checks `https://api.github.com/repos/celestia-sora/vivianapp/releases/latest` at most once every 24 hours (using `ETag` caching) and supports manual checks in **Settings**.
+The native app checks the public release-only repository at
+`https://api.github.com/repos/celestia-sora/vivianapp-releases/releases/latest`
+when opened, at most once every 24 hours (with ETag caching), and supports manual checks in **Settings**.
+No GitHub credential or Vivian session is passed. Debug/preview builds do not receive updates.
+Publish only `vivian-<tag>.apk` (for example `vivian-v1.1.1.apk`) on the public release repository;
+the Android source repo remains private. The in-app updater checks the declared size, GitHub SHA-256
+digest, expected package, increasing version code and matching installed signer before asking
+the user to install via Android's confirmation screen.
 
 ### 1. Create and back up your release keystore (once)
 
@@ -155,7 +162,7 @@ Copy `keystore.properties.example` to `keystore.properties` (or set `VIVIAN_KEYS
 # APK: app/build/outputs/apk/release/app-release.apk
 ```
 
-### 3. Automated GitHub Releases
+### 3. Private-source CI (optional)
 
 Configure these repository secrets in GitHub:
 
@@ -167,4 +174,7 @@ Configure these repository secrets in GitHub:
 For every release:
 1. Increment `versionCode` in `app/build.gradle.kts` and set `versionName` (e.g. `"1.0.1"`).
 2. Commit, tag `v1.0.1`, and push (`git push origin main --tags`).
-3. `.github/workflows/release.yml` verifies tag == `versionName`, runs `:app:testDebugUnitTest`, builds & verifies `vivian-v1.0.1.apk`, and publishes the GitHub Release.
+3. `.github/workflows/release.yml` verifies tag == `versionName`, runs `:app:testDebugUnitTest`, builds & verifies `vivian-v1.0.1.apk`, and publishes the GitHub Release in the private source repository. That release does not feed the app.
+4. After verifying the stable APK signature and the release metadata, create the matching tag and upload
+   the APK to `celestia-sora/vivianapp-releases` as a public, non-prerelease release. Do not upload source,
+   keystores, signing configuration, debug APKs, or preview APKs there.

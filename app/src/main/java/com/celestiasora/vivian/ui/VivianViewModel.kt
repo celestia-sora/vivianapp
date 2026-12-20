@@ -162,7 +162,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsStore(app)
     private val tokens = SecureTokenStore(app)
     private val api = VivianApi(settings, tokens)
-    private val updater = AppUpdater(settings, vivianSession = tokens::token)
+    private val updater = AppUpdater(settings)
     private val live2d = Live2dStore(app)
     private val recorder = AudioRecorder(app)
     private val tts = TtsPlayer(app)
@@ -1573,8 +1573,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value
         if (current.checkingUpdates || current.updateState is UpdateUiState.Downloading) return
         val blocked = when {
-            BuildConfig.APPLICATION_ID != "com.celestiasora.vivian" -> UpdateErrorKind.PREVIEW_BUILD
-            current.token == null -> UpdateErrorKind.SIGN_IN_REQUIRED
+            BuildConfig.DEBUG || BuildConfig.APPLICATION_ID != "com.celestiasora.vivian" -> UpdateErrorKind.PREVIEW_BUILD
             else -> null
         }
         if (blocked != null) {
@@ -1678,7 +1677,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun proceedToInstall(release: AppReleaseInfo, apkFile: File) {
+    private fun proceedToInstall(release: AppReleaseInfo, apkFile: File, launch: Boolean = false) {
         val app = getApplication<Application>()
         if (!AppUpdater.matchesInstalledPackage(app, apkFile)) {
             reportInstallLaunchFailed("This APK cannot update the installed Vivian app. Its package, version or signing key does not match.")
@@ -1688,7 +1687,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             _state.update {
                 it.copy(
                     updateState = UpdateUiState.ReadyToInstall(release, apkFile),
-                    updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apkFile),
+                    updateLaunchEvent = if (launch) UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apkFile) else null,
                 )
             }
         } else {
@@ -1734,7 +1733,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             is UpdateUiState.PermissionRequired -> current.release
             else -> return
         }
-        proceedToInstall(release, apkFile)
+        proceedToInstall(release, apkFile, launch = true)
     }
 
     fun onAppResumed() {

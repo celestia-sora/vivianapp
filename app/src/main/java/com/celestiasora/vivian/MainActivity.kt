@@ -79,8 +79,6 @@ private fun Root(vm: VivianViewModel) {
         }
     }
 
-    LaunchedEffect(state.token) { if (state.token != null) vm.checkForUpdates(manual = false) }
-
     androidx.compose.runtime.CompositionLocalProvider(
         com.celestiasora.vivian.ui.LocalUiLang provides rememberNativeAppLanguage(),
     ) {

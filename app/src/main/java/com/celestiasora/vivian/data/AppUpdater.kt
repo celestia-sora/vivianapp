@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 
 interface UpdateMetadataStore {
     var lastUpdateCheckAt: Long
+    var updateBackoffUntil: Long
     var updateEtag: String?
     var cachedReleaseJson: String?
     var pendingUpdateApkPath: String?
@@ -75,7 +76,6 @@ enum class UpdateErrorKind {
     OFFLINE,
     CHANNEL_UNAVAILABLE,
     PREVIEW_BUILD,
-    SIGN_IN_REQUIRED,
     RATE_LIMITED,
     NO_APK_ASSET,
     DOWNLOAD_FAILED,
@@ -101,14 +101,17 @@ class AppUpdater(
     private val latestReleaseUrl: String = DEFAULT_LATEST_RELEASE_URL,
     private val apiClient: OkHttpClient = defaultApiClient(),
     private val downloadClient: OkHttpClient = defaultDownloadClient(),
-    private val vivianSession: () -> String? = { null },
 ) {
+    private val publicChannel = latestReleaseUrl == DEFAULT_LATEST_RELEASE_URL
 
     fun checkForUpdate(
         currentVersion: String,
         manual: Boolean,
         nowMs: Long = System.currentTimeMillis(),
     ): UpdateCheckResult {
+        if ((store.updateBackoffUntil - nowMs) in 1..CHECK_INTERVAL_MS) {
+            return if (manual) UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED) else UpdateCheckResult.Throttled
+        }
         val lastCheck = store.lastUpdateCheckAt
         if (!manual && lastCheck > 0L && (nowMs - lastCheck) in 0 until CHECK_INTERVAL_MS) {
             return UpdateCheckResult.Throttled
@@ -140,21 +143,17 @@ class AppUpdater(
         etag: String?,
         nowMs: Long,
     ): FetchOutcome {
-        val protectedRoute = latestReleaseUrl == DEFAULT_LATEST_RELEASE_URL
-        val session = if (protectedRoute) vivianSession() else null
-        if (protectedRoute && session.isNullOrBlank()) return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.SIGN_IN_REQUIRED))
         val requestBuilder = Request.Builder()
             .url(latestReleaseUrl)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "Vivian-Android/$currentVersion")
-        if (session != null) requestBuilder.header("Authorization", "Bearer $session")
-        if (!protectedRoute && !etag.isNullOrBlank()) {
+        if (!etag.isNullOrBlank()) {
             requestBuilder.header("If-None-Match", etag)
         }
 
         val response = try {
-            val client = if (protectedRoute) apiClient.newBuilder().followRedirects(false).followSslRedirects(false).build() else apiClient
+            val client = apiClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
             client.newCall(requestBuilder.build()).execute()
         } catch (error: IOException) {
             return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.OFFLINE, error.message))
@@ -163,18 +162,19 @@ class AppUpdater(
         response.use { res ->
             if (res.code == 304) {
                 val cached = store.cachedReleaseJson ?: return FetchOutcome.RetryWithoutEtag
-                val parsed = parseReleaseMetadata(cached) ?: return FetchOutcome.RetryWithoutEtag
+                val parsed = parseReleaseMetadata(cached, publicChannel) ?: return FetchOutcome.RetryWithoutEtag
                 store.lastUpdateCheckAt = nowMs
                 return FetchOutcome.Done(evaluateParsedRelease(currentVersion, parsed))
             }
 
-            if (protectedRoute && res.code == 404) {
+            if (res.code == 404) {
                 return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.CHANNEL_UNAVAILABLE))
             }
-            if (protectedRoute && res.code == 401) {
-                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.SIGN_IN_REQUIRED))
-            }
             if (res.code == 403 || res.code == 429) {
+                val delay = res.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 86_400L)?.times(1000L)
+                    ?: res.header("X-RateLimit-Reset")?.toLongOrNull()?.let { (it - nowMs / 1000L).coerceIn(60L, 86_400L) * 1000L }
+                    ?: 15L * 60L * 1000L
+                store.updateBackoffUntil = nowMs + delay
                 return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED, "HTTP ${res.code}"))
             }
 
@@ -182,15 +182,19 @@ class AppUpdater(
                 return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "HTTP ${res.code}"))
             }
 
-            val body = res.body.string()
-            val parsed = parseReleaseMetadata(body)
+            val body = try {
+                val bytes = res.peekBody(MAX_METADATA_BYTES + 1).bytes()
+                if (bytes.size.toLong() > MAX_METADATA_BYTES) return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Oversized release metadata"))
+                bytes.toString(Charsets.UTF_8)
+            } catch (error: IOException) {
+                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.OFFLINE, error.message))
+            }
+            val parsed = parseReleaseMetadata(body, publicChannel)
                 ?: return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Invalid release JSON"))
 
-            if (protectedRoute && parsed.release?.let { !isVivianReleaseUrl(it.downloadUrl, it.tagName) || it.sha256 == null || it.sizeBytes !in 1L..MAX_APK_BYTES } == true) {
-                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Invalid Vivian release metadata"))
-            }
             val evaluated = evaluateParsedRelease(currentVersion, parsed)
             if (evaluated !is UpdateCheckResult.Error) {
+                store.updateBackoffUntil = 0L
                 store.updateEtag = res.header("ETag")
                 store.cachedReleaseJson = body
                 store.lastUpdateCheckAt = nowMs
@@ -216,6 +220,9 @@ class AppUpdater(
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
         onCallCreated: (Call) -> Unit = {},
     ): File {
+        if (publicChannel && !isPublicRelease(release)) {
+            throw UpdateDownloadException(UpdateErrorKind.HTTP, "Invalid Vivian release asset")
+        }
         updatesDir.mkdirs()
         val safeVersion = sanitizeSegment(release.versionName)
         val targetFile = File(updatesDir, "vivian-$safeVersion.apk")
@@ -228,24 +235,25 @@ class AppUpdater(
         updatesDir.listFiles()?.forEach { it.delete() }
 
         val partFile = File(updatesDir, "${targetFile.name}.part")
-        val protectedRoute = latestReleaseUrl == DEFAULT_LATEST_RELEASE_URL
-        val session = if (protectedRoute) vivianSession() else null
-        if (protectedRoute && (session.isNullOrBlank() || !isVivianReleaseUrl(release.downloadUrl, release.tagName) || release.sha256 == null || release.sizeBytes !in 1L..MAX_APK_BYTES)) {
-            throw UpdateDownloadException(UpdateErrorKind.HTTP, "Missing authorized Vivian release")
-        }
-        val request = Request.Builder()
-            .url(release.downloadUrl)
-            .header("Accept", "application/octet-stream")
-            .header("User-Agent", "Vivian-Android")
-            .apply { if (session != null) header("Authorization", "Bearer $session") }
-            .build()
-
-        val client = if (protectedRoute) downloadClient.newBuilder().followRedirects(false).followSslRedirects(false).build() else downloadClient
-        val call = client.newCall(request)
-        onCallCreated(call)
-
+        val client = downloadClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
+        fun newCall(url: String) = client.newCall(
+            Request.Builder().url(url)
+                .header("Accept", "application/octet-stream")
+                .header("User-Agent", "Vivian-Android")
+                .build()
+        ).also(onCallCreated)
+        var call = newCall(release.downloadUrl)
         val response = try {
-            call.execute()
+            val initial = call.execute()
+            if (publicChannel && initial.code in REDIRECT_CODES) {
+                val target = initial.use { it.header("Location") }
+                if (call.isCanceled()) throw CancellationException("Update download cancelled")
+                if (target == null || !isGitHubAssetRedirect(target)) {
+                    throw UpdateDownloadException(UpdateErrorKind.HTTP, "Unexpected APK download redirect")
+                }
+                call = newCall(target)
+                call.execute()
+            } else initial
         } catch (error: IOException) {
             partFile.delete()
             if (call.isCanceled()) throw CancellationException("Update download cancelled")
@@ -361,7 +369,10 @@ class AppUpdater(
 
         val file = File(path)
         val release = AppReleaseInfo.fromJsonString(rawJson)
-        if (!file.isFile || release == null || !isVerifiedApkFile(file, release.sizeBytes, store.pendingUpdateSha256)) {
+        val contained = runCatching { file.canonicalFile.parentFile == updatesDir.canonicalFile }.getOrDefault(false)
+        if (!contained || !file.isFile || release == null || release.versionName != version ||
+            (publicChannel && !isPublicRelease(release)) || release.sha256 != store.pendingUpdateSha256 ||
+            !isVerifiedApkFile(file, release.sizeBytes, release.sha256)) {
             store.clearPendingUpdate()
             updatesDir.listFiles()?.forEach { it.delete() }
             return null
@@ -378,12 +389,29 @@ class AppUpdater(
 
     companion object {
         const val DEFAULT_LATEST_RELEASE_URL =
-            "https://vivianlabs.vercel.app/api/android/releases/latest"
+            "https://api.github.com/repos/celestia-sora/vivianapp-releases/releases/latest"
         private const val MAX_APK_BYTES = 150L * 1024 * 1024
+        private const val MAX_METADATA_BYTES = 256L * 1024
+        private const val PUBLIC_REPO_RELEASES = "https://github.com/celestia-sora/vivianapp-releases/releases/download"
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+        private val GITHUB_ASSET_HOSTS = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
+        private val SHA256 = Regex("[0-9a-fA-F]{64}")
         private val RELEASE_TAG = Regex("v[0-9]+\\.[0-9]+\\.[0-9]+")
 
         internal fun isVivianReleaseUrl(url: String, tag: String): Boolean =
-            RELEASE_TAG.matches(tag) && url == "https://vivianlabs.vercel.app/api/android/releases/download/$tag"
+            RELEASE_TAG.matches(tag) && url == "$PUBLIC_REPO_RELEASES/$tag/vivian-$tag.apk"
+
+        internal fun isGitHubAssetRedirect(url: String): Boolean = runCatching {
+            val uri = URI(url)
+            uri.scheme == "https" && uri.host in GITHUB_ASSET_HOSTS &&
+                (uri.port == -1 || uri.port == 443) && uri.rawUserInfo == null && uri.rawFragment == null
+        }.getOrDefault(false)
+
+        private fun isPublicRelease(release: AppReleaseInfo): Boolean =
+            isVivianReleaseUrl(release.downloadUrl, release.tagName) &&
+                release.assetName == "vivian-${release.tagName}.apk" &&
+                release.versionName == normalizeVersion(release.tagName) &&
+                release.sha256?.let(SHA256::matches) == true && release.sizeBytes in 1L..MAX_APK_BYTES
 
         /** The OS checks again, but reject wrong-package or different-signer files before showing install. */
         @Suppress("DEPRECATION")
@@ -432,16 +460,16 @@ class AppUpdater(
             val release: AppReleaseInfo?,
         )
 
-        internal fun parseReleaseMetadata(rawJson: String): ParsedRelease? {
+        internal fun parseReleaseMetadata(rawJson: String, requirePublic: Boolean = false): ParsedRelease? {
             val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
             val tagName = root.optString("tag_name").trim()
-            if (tagName.isBlank()) return null
+            if (tagName.isBlank() || (requirePublic && !RELEASE_TAG.matches(tagName))) return null
             val versionName = normalizeVersion(tagName)
             val isDraft = root.optBoolean("draft", false)
             val isPrerelease = root.optBoolean("prerelease", false)
             val notes = root.optString("body").trim()
             val assets = root.optJSONArray("assets") ?: JSONArray()
-            val asset = selectApkAsset(assets)
+            val asset = selectApkAsset(assets, tagName.takeIf { requirePublic })
             val release = asset?.let {
                 AppReleaseInfo(
                     tagName = tagName,
@@ -461,7 +489,7 @@ class AppUpdater(
             )
         }
 
-        internal fun selectApkAsset(assets: JSONArray): AppReleaseInfoAsset? {
+        internal fun selectApkAsset(assets: JSONArray, publicTag: String? = null): AppReleaseInfoAsset? {
             val candidates = buildList {
                 for (i in 0 until assets.length()) {
                     val item = assets.optJSONObject(i) ?: continue
@@ -478,6 +506,8 @@ class AppUpdater(
                         ?.substringAfter(':')
                         ?.trim()
                         ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F' } }
+                    if (publicTag != null && (!isVivianReleaseUrl(url, publicTag) || name != "vivian-$publicTag.apk" ||
+                            sha256 == null || size !in 1L..MAX_APK_BYTES)) continue
                     add(AppReleaseInfoAsset(name, url, size, sha256))
                 }
             }

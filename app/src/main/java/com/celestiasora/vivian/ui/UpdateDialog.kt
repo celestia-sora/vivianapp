@@ -234,7 +234,6 @@ fun UpdateDialog(
                 UpdateErrorKind.OFFLINE -> tr("update.errOffline")
                 UpdateErrorKind.CHANNEL_UNAVAILABLE -> tr("update.errChannelUnavailable")
                 UpdateErrorKind.PREVIEW_BUILD -> tr("update.errPreviewBuild")
-                UpdateErrorKind.SIGN_IN_REQUIRED -> tr("update.errSignIn")
                 UpdateErrorKind.RATE_LIMITED -> tr("update.errRateLimit")
                 UpdateErrorKind.NO_APK_ASSET -> tr("update.errNoAsset")
                 UpdateErrorKind.INCOMPLETE -> tr("update.errIncomplete")

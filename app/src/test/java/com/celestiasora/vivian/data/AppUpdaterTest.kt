@@ -5,6 +5,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -29,6 +30,7 @@ class AppUpdaterTest {
 
     private class InMemoryUpdateStore : UpdateMetadataStore {
         override var lastUpdateCheckAt: Long = 0L
+        override var updateBackoffUntil: Long = 0L
         override var updateEtag: String? = null
         override var cachedReleaseJson: String? = null
         override var pendingUpdateApkPath: String? = null
@@ -46,31 +48,114 @@ class AppUpdaterTest {
         }
     }
 
+    private val publicTag = "v1.1.2"
+    private val publicName = "vivian-$publicTag.apk"
+    private val publicAsset = "https://github.com/celestia-sora/vivianapp-releases/releases/download/$publicTag/$publicName"
+    private val fakeDigest = "0123456789abcdef".repeat(4)
+
+    private fun response(request: Request, status: Int, text: String, etag: String? = null): Response =
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status)
+            .message("Fixture").body(text.toResponseBody()).apply { if (etag != null) header("ETag", etag) }.build()
+
+    private fun releaseJson(url: String = publicAsset, digest: String? = fakeDigest, size: Long = 1024): String =
+        JSONObject().put("tag_name", publicTag)
+            .put("assets", JSONArray().put(
+                JSONObject().put("name", publicName).put("browser_download_url", url).put("size", size)
+                    .apply { if (digest != null) put("digest", "sha256:$digest") },
+            )).toString()
+
     @Test
-    fun authenticatesOnlyExactVivianUpdatePaths() {
-        val canonical = "https://vivianlabs.vercel.app/api/android/releases/download/v1.2.3"
-        assertTrue(AppUpdater.isVivianReleaseUrl(canonical, "v1.2.3"))
-        assertFalse(AppUpdater.isVivianReleaseUrl(canonical, "v1.2.4"))
-        assertFalse(AppUpdater.isVivianReleaseUrl(canonical + "?redirect=elsewhere", "v1.2.3"))
-        assertFalse(AppUpdater.isVivianReleaseUrl(canonical.replace(".app/", ".app.example/"), "v1.2.3"))
+    fun acceptsOnlyExactVivianPublicReleasePathsAndGitHubCdn() {
+        assertTrue(AppUpdater.isVivianReleaseUrl(publicAsset, publicTag))
+        assertFalse(AppUpdater.isVivianReleaseUrl(publicAsset, "v1.2.4"))
+        assertFalse(AppUpdater.isVivianReleaseUrl(publicAsset + "?redirect=elsewhere", publicTag))
+        assertFalse(AppUpdater.isVivianReleaseUrl(publicAsset.replace("github.com/", "github.com.example/"), publicTag))
+        assertFalse(AppUpdater.isVivianReleaseUrl(publicAsset.replace("vivianapp-releases", "vivianapp"), publicTag))
+        assertTrue(AppUpdater.isGitHubAssetRedirect("https://release-assets.githubusercontent.com/path?token=fixture"))
+        for (bad in listOf("http://release-assets.githubusercontent.com/path", "https://release-assets.githubusercontent.com.evil/path",
+            "https://user@release-assets.githubusercontent.com/path", "https://release-assets.githubusercontent.com:8443/path")) {
+            assertFalse(AppUpdater.isGitHubAssetRedirect(bad))
+        }
     }
 
     @Test
-    fun privateChannelFailureIsNotReportedAsUpToDate() {
+    fun publicCheckUsesNoCredentialsAndValidatesDigestOnFreshAndCachedMetadata() {
+        val store = InMemoryUpdateStore()
+        var phase = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            assertEquals("https://api.github.com/repos/celestia-sora/vivianapp-releases/releases/latest", req.url.toString())
+            assertNull(req.header("Authorization"))
+            assertNull(req.header("Cookie"))
+            if (phase++ == 0) {
+                assertNull(req.header("If-None-Match"))
+                response(req, 200, releaseJson(), "\"public-etag\"")
+            } else {
+                assertEquals("\"public-etag\"", req.header("If-None-Match"))
+                response(req, 304, "")
+            }
+        }.build()
+        val updater = AppUpdater(store, apiClient = client)
+        val result = updater.checkForUpdate("1.1.1", manual = true) as UpdateCheckResult.Available
+        assertEquals(publicAsset, result.release.downloadUrl)
+        assertEquals(fakeDigest, result.release.sha256)
+        assertEquals(result, updater.checkForUpdate("1.1.1", manual = true))
+        store.cachedReleaseJson = releaseJson(digest = null)
+        assertEquals(UpdateCheckResult.Error(UpdateErrorKind.NO_APK_ASSET), updater.checkForUpdate("1.1.1", manual = true))
+    }
+
+    @Test
+    fun missingPublicChannelIsNotReportedAsUpToDateAndUnsignedAssetsAreRejected() {
         val store = InMemoryUpdateStore()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            assertEquals(AppUpdater.DEFAULT_LATEST_RELEASE_URL, request.url.toString())
-            assertEquals("Bearer test-fixture-token", request.header("Authorization"))
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(404)
-                .message("Not found").body("{}".toResponseBody()).build()
+            assertNull(chain.request().header("Authorization"))
+            response(chain.request(), 404, "{}")
         }.build()
-        val result = AppUpdater(store, apiClient = client, vivianSession = { "test-fixture-token" })
-            .checkForUpdate("1.1.0", manual = true)
-        assertEquals(UpdateCheckResult.Error(UpdateErrorKind.CHANNEL_UNAVAILABLE), result)
+        assertEquals(UpdateCheckResult.Error(UpdateErrorKind.CHANNEL_UNAVAILABLE),
+            AppUpdater(store, apiClient = client).checkForUpdate("1.1.1", manual = true))
         assertEquals(0L, store.lastUpdateCheckAt)
-        assertEquals(UpdateCheckResult.Error(UpdateErrorKind.SIGN_IN_REQUIRED),
-            AppUpdater(store).checkForUpdate("1.1.0", manual = true))
+        val wrongSource = publicAsset.replace("vivianapp-releases", "vivianapp")
+        for (fixture in listOf(releaseJson(url = wrongSource), releaseJson(digest = null),
+              releaseJson(digest = "invalid"), releaseJson(size = 151 * 1024 * 1024))) {
+            assertNull(AppUpdater.parseReleaseMetadata(fixture, requirePublic = true)?.release)
+        }
+    }
+
+    @Test
+    fun publicDownloadFollowsOnlyAuthorizedHttpsCdnAndChecksDigest() {
+        val store = InMemoryUpdateStore()
+        val payload = "test-apk-payload".toByteArray()
+        val hash = MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
+        val cdn = "https://release-assets.githubusercontent.com/fixture?key=dummy"
+        val calls = mutableListOf<String>()
+        var redirect = cdn
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            assertNull(req.header("Authorization"))
+            assertNull(req.header("Cookie"))
+            calls.add(req.url.toString())
+            when (req.url.toString()) {
+                publicAsset -> response(req, 302, "").newBuilder().header("Location", redirect).build()
+                cdn -> response(req, 200, payload.toString(Charsets.UTF_8))
+                else -> error("Unexpected host")
+            }
+        }.build()
+        val updater = AppUpdater(store, downloadClient = client)
+        val release = AppReleaseInfo(publicTag, "1.1.2", "", publicAsset, publicName, payload.size.toLong(), hash)
+        val cache = tempFolder.newFolder("verified")
+        val downloaded = updater.downloadApk(release, cache, { _, _ -> })
+        assertTrue(payload.contentEquals(downloaded.readBytes()))
+        assertEquals(listOf(publicAsset, cdn), calls)
+        assertNotNull(updater.recoverPendingUpdate("1.1.1", cache))
+        store.pendingUpdateSha256 = null
+        assertNull(updater.recoverPendingUpdate("1.1.1", cache))
+
+        redirect = "https://unsafe.invalid/update.apk"
+        calls.clear()
+        val failed = runCatching { updater.downloadApk(release, cache, { _, _ -> }) }.exceptionOrNull()
+        assertEquals(UpdateErrorKind.HTTP, (failed as UpdateDownloadException).kind)
+        assertEquals(listOf(publicAsset), calls)
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
     }
 
     @Test
@@ -176,10 +261,13 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun rateLimitDoesNotConsumeThrottleWindow() {
+    fun rateLimitUsesSeparateBackoffWithoutConsumingSuccessWindow() {
         val store = InMemoryUpdateStore()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val attempts = AtomicInteger(0)
         server.createContext("/releases/latest") { exchange ->
+            attempts.incrementAndGet()
+            exchange.responseHeaders.add("Retry-After", "120")
             val msg = "rate limit".toByteArray()
             exchange.sendResponseHeaders(403, msg.size.toLong())
             exchange.responseBody.use { it.write(msg) }
@@ -195,6 +283,10 @@ class AppUpdaterTest {
             assertTrue(result is UpdateCheckResult.Error)
             assertEquals(UpdateErrorKind.RATE_LIMITED, (result as UpdateCheckResult.Error).kind)
             assertEquals(0L, store.lastUpdateCheckAt)
+            assertEquals(1_700_000_120_000L, store.updateBackoffUntil)
+            assertEquals(UpdateCheckResult.Throttled, updater.checkForUpdate("1.0.0", false, 1_700_000_119_000L))
+            assertEquals(UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED), updater.checkForUpdate("1.0.0", true, 1_700_000_119_000L))
+            assertEquals(1, attempts.get())
         } finally {
             server.stop(0)
         }
