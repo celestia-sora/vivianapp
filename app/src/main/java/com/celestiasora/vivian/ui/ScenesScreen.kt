@@ -4,71 +4,51 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.celestiasora.vivian.data.SceneItem
-import com.celestiasora.vivian.ui.theme.Accent
-import com.celestiasora.vivian.ui.theme.BorderInkSoft
-import com.celestiasora.vivian.ui.theme.Ink
-import com.celestiasora.vivian.ui.theme.InkMuted
-import com.celestiasora.vivian.ui.theme.InkSoft
-import com.celestiasora.vivian.ui.theme.SystemSans
+
+private val sceneTileShape = RoundedCornerShape(22.dp)
 
 @Composable
 fun ScenesScreen(
@@ -84,285 +64,177 @@ fun ScenesScreen(
     loadThumbnail: suspend (String) -> ImageBitmap?,
     cachedThumbnail: (String) -> ImageBitmap?,
 ) {
-    var addDialog by remember { mutableStateOf(false) }
+    val palette = webMobilePalette(state.themeMode)
+    var addDialog by rememberSaveable { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<SceneItem?>(null) }
     val active = state.scenes.find { it.id == state.activeSceneId }
 
-    Column(Modifier.fillMaxSize()) {
-        PanelHeader(
-            eyebrow = "Vivian / Scenes",
-            title = "Scenes",
-            onBack = onBack,
-            onClose = onClose,
-            trailing = {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x14241329))
-                        .clickable(enabled = !state.loadingScenes, onClick = onRefresh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (state.loadingScenes) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = Accent,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = tr("memory.reload"),
-                            tint = Ink,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-            },
-        )
+    Column(
+        Modifier.fillMaxSize().background(palette.bg).statusBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            Modifier.widthIn(max = 800.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SceneIconAction(WebGlyph.Back, tr("back"), palette, onBack)
+            Text(
+                tr("title.scenes"),
+                Modifier.weight(1f).padding(horizontal = 7.dp),
+                style = webType(22, palette.fg, FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            SceneIconAction(WebGlyph.Close, tr("close"), palette, onClose)
+            SceneIconAction(WebGlyph.Refresh, tr("memory.reload"), palette, onRefresh, state.loadingScenes)
+        }
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 15.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            columns = GridCells.Adaptive(144.dp),
+            modifier = Modifier.widthIn(max = 800.dp).fillMaxWidth().weight(1f).navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(span = { GridItemSpan(2) }, key = "current") {
-                CurrentSceneCard(active, background)
+            item(span = { GridItemSpan(maxLineSpan) }, key = "current") {
+                CurrentSceneCard(active, background, palette)
             }
-
-            item(span = { GridItemSpan(2) }, key = "label") {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "label") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel(tr("scene.gallery"))
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFFE0D6FF))
-                            .border(1.dp, Color(0x80B98AD6), RoundedCornerShape(999.dp))
-                            .clickable { addDialog = true }
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Add, null, tint = Ink, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = tr("scene.add"),
-                            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
-                        )
+                    Text(
+                        tr("scene.gallery"),
+                        Modifier.weight(1f).padding(start = 3.dp, end = 8.dp),
+                        style = webType(15, palette.muted, FontWeight.Medium),
+                    )
+                    VivianGrowthAction(action = { addDialog = true }, modifier = Modifier.width(132.dp).height(48.dp)) {
+                        Row(
+                            Modifier.fillMaxSize().background(palette.highlight, CircleShape)
+                                .border(1.dp, palette.border, CircleShape).padding(horizontal = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Add, null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            Text(tr("scene.add"), style = webType(13, palette.accent, FontWeight.SemiBold),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
-
             item(key = "none") {
-                ClearSceneTile(active = state.activeSceneId == null) { onSelect(null) }
+                ClearSceneTile(state.activeSceneId == null, palette) { onSelect(null) }
             }
             items(state.scenes, key = { it.id }) { scene ->
-                SceneTile(
-                    scene = scene,
-                    active = scene.id == state.activeSceneId,
-                    loadThumbnail = loadThumbnail,
-                    cachedThumbnail = cachedThumbnail,
-                    onClick = { onSelect(scene.id) },
-                    onDelete = { deleteTarget = scene },
-                )
+                SceneTile(scene, scene.id == state.activeSceneId, palette, loadThumbnail, cachedThumbnail,
+                    onClick = { onSelect(scene.id) }, onDelete = { deleteTarget = scene })
             }
         }
     }
 
     if (addDialog) {
         AddSceneDialog(
+            palette = palette,
             onDismiss = { addDialog = false },
-            onAddUrl = { label, url ->
-                addDialog = false
-                onAddFromUrl(label, url)
-            },
-            onAddUpload = { label, uri ->
-                addDialog = false
-                onUpload(label, uri)
-            },
+            onAddUrl = { label, url -> addDialog = false; onAddFromUrl(label, url) },
+            onAddUpload = { label, uri -> addDialog = false; onUpload(label, uri) },
         )
     }
-
     deleteTarget?.let { scene ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = Color(0xFFF9F7FA),
-            title = {
-                Text(
-                    tr("scene.deleteTitle"),
-                    style = TextStyle(fontFamily = SystemSans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Ink),
-                )
-            },
-            text = {
-                Text(
-                    trFormat("scene.deleteBody", scene.label),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, lineHeight = 20.sp, color = InkSoft),
-                )
-            },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = palette.surface,
+            title = { Text(tr("scene.deleteTitle"), style = webType(20, palette.fg, FontWeight.SemiBold)) },
+            text = { Text(trFormat("scene.deleteBody", scene.label), style = webType(14, palette.muted)) },
             confirmButton = {
-                TextButton(onClick = {
+                SceneDialogAction(tr("delete"), if (palette.dark) Color(0xFFFFB3C0) else Color(0xFF9C284D)) {
                     deleteTarget = null
                     onDelete(scene.id)
-                }) {
-                    Text(tr("delete"), color = Color(0xFFB23A5B))
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text(tr("cancel"), color = InkSoft)
-                }
-            },
+            dismissButton = { SceneDialogAction(tr("cancel"), palette.muted) { deleteTarget = null } },
         )
     }
 }
 
 @Composable
-private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?) {
+private fun SceneIconAction(
+    glyph: WebGlyph,
+    label: String,
+    palette: WebMobilePalette,
+    action: () -> Unit,
+    loading: Boolean = false,
+) {
+    VivianGrowthButton(action, Modifier.semantics { contentDescription = label }, enabled = !loading) {
+        Box(
+            Modifier.fillMaxSize().border(1.dp, palette.border, CircleShape).background(palette.surface, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) CircularProgressIndicator(Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
+            else WebIcon(glyph, palette.fg)
+        }
+    }
+}
+
+@Composable
+private fun CurrentSceneCard(active: SceneItem?, background: ImageBitmap?, palette: WebMobilePalette) {
     Box(
-        Modifier
-            .fillMaxWidth()
-            .height(168.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFFE0D6FF), Color(0xFFD2C6FA)),
-                )
-            )
-            .border(1.dp, Color(0x26241329), RoundedCornerShape(17.dp))
+        Modifier.fillMaxWidth().height(176.dp).clip(sceneTileShape).background(palette.surface)
+            .border(1.dp, palette.border, sceneTileShape),
     ) {
+        val title = active?.label ?: tr("scene.stageDefault")
+        val subtitle = tr(if (active == null) "scene.noneSelected" else "scene.current")
         if (background != null) {
-            Image(
-                bitmap = background,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color(0xCC241329))
-                        )
-                    )
-            )
+            Image(background, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.matchParentSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9191418))),
+            ))
+            Column(Modifier.align(Alignment.BottomStart).padding(15.dp)) {
+                Text(title, style = webType(17, Color.White, FontWeight.SemiBold), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = webType(13, Color(0xFFF3EBEF)))
+            }
         } else {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                Modifier.align(Alignment.Center).padding(start = 15.dp, end = 15.dp, top = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(70.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFE0D6FF)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "V",
-                        style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 38.sp, color = Ink),
-                    )
+                Box(Modifier.size(44.dp).background(palette.highlight, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center) {
+                    WebIcon(WebGlyph.Image, palette.accent)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = tr("scene.stageDefault"),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = Ink),
-                )
-                Text(
-                    text = tr("scene.noneSelected"),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-                )
+                Text(title, style = webType(16, palette.fg, FontWeight.SemiBold), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(subtitle, style = webType(13, palette.muted), textAlign = TextAlign.Center)
             }
         }
-
-        if (background != null) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = active?.label ?: tr("scene.stageDefault"),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        color = Color.White,
-                    ),
-                )
-                Text(
-                    text = if (active == null) tr("scene.noneSelected") else tr("scene.current"),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Color(0xCCFFFFFF)),
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .clip(CircleShape)
-                .background(Color(0xB3FFFFFF))
-                .border(1.dp, Color(0x26241329), CircleShape)
-                .padding(horizontal = 9.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = if (active == null) tr("scene.auto") else tr("scene.manual"),
-                style = TextStyle(
-                    fontFamily = SystemSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.sp,
-                    color = InkMuted,
-                ),
-            )
-        }
+        Text(
+            tr(if (active == null) "scene.auto" else "scene.manual"),
+            Modifier.align(Alignment.TopEnd).padding(10.dp)
+                .background(palette.surface, CircleShape).border(1.dp, palette.border, CircleShape)
+                .padding(horizontal = 11.dp, vertical = 4.dp),
+            style = webType(12, palette.accent, FontWeight.Medium),
+        )
     }
 }
 
 @Composable
-private fun ClearSceneTile(active: Boolean, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(1.05f)
-            .clip(RoundedCornerShape(13.dp))
-            .background(Color(0x73FFFFFF))
-            .border(
-                if (active) 1.5.dp else 1.dp,
-                if (active) Accent else Color(0x26241329),
-                RoundedCornerShape(13.dp),
-            )
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun ClearSceneTile(active: Boolean, palette: WebMobilePalette, onClick: () -> Unit) {
+    VivianGrowthAction(
+        onClick, Modifier.fillMaxWidth().height(145.dp).semantics { selected = active },
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Image,
-            contentDescription = null,
-            tint = if (active) Accent else InkSoft,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.height(7.dp))
-        Text(
-            text = tr("scene.closeTile"),
-            style = TextStyle(
-                fontFamily = SystemSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Ink,
-            ),
-        )
-        Text(
-            text = tr("scene.useDefault"),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-        )
+        Column(
+            Modifier.fillMaxSize().background(if (active) palette.highlight else palette.surface, sceneTileShape)
+                .border(1.dp, if (active) palette.accent else palette.border, sceneTileShape).padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            WebIcon(if (active) WebGlyph.Check else WebGlyph.Image, palette.accent)
+            Text(tr("scene.closeTile"), style = webType(14, palette.fg, FontWeight.SemiBold),
+                textAlign = TextAlign.Center)
+            Text(tr("scene.useDefault"), style = webType(12, palette.muted), textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -370,233 +242,152 @@ private fun ClearSceneTile(active: Boolean, onClick: () -> Unit) {
 private fun SceneTile(
     scene: SceneItem,
     active: Boolean,
+    palette: WebMobilePalette,
     loadThumbnail: suspend (String) -> ImageBitmap?,
     cachedThumbnail: (String) -> ImageBitmap?,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var bitmap by remember(scene.thumbnailUrl) { mutableStateOf(cachedThumbnail(scene.thumbnailUrl)) }
-    LaunchedEffect(scene.thumbnailUrl) {
-        if (bitmap == null) bitmap = loadThumbnail(scene.thumbnailUrl)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(Color(0x73FFFFFF))
-            .border(
-                if (active) 1.5.dp else 1.dp,
-                if (active) Accent else Color(0x26241329),
-                RoundedCornerShape(13.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(bottom = 9.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(96.dp)
-                .background(Brush.linearGradient(listOf(Color(0xFFE9E1FB), Color(0xFFD6C9F2))))
-        ) {
-            val preview = bitmap
-            if (preview != null) {
-                Image(
-                    bitmap = preview,
-                    contentDescription = scene.label,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Image,
-                    contentDescription = null,
-                    tint = Color(0x8C8A6FB5),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(22.dp),
-                )
-            }
-            if (active) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(7.dp)
-                        .size(19.dp)
-                        .clip(CircleShape)
-                        .background(Accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(25.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xD9FFFFFF))
-                    .border(1.dp, Color(0x30241329), CircleShape)
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center,
+    LaunchedEffect(scene.thumbnailUrl) { if (bitmap == null) bitmap = loadThumbnail(scene.thumbnailUrl) }
+    // Separate targets: pressing Delete does not trigger or animate scene selection.
+    Box(Modifier.fillMaxWidth().height(145.dp)) {
+        VivianGrowthAction(onClick, Modifier.fillMaxSize().semantics { selected = active }) {
+            Column(
+                Modifier.fillMaxSize().clip(sceneTileShape).background(palette.surface)
+                    .border(1.dp, if (active) palette.accent else palette.border, sceneTileShape),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = tr("scene.deleteTile"),
-                    tint = Ink,
-                    modifier = Modifier.size(13.dp),
-                )
+                Box(Modifier.fillMaxWidth().weight(1f).background(palette.subtle),
+                    contentAlignment = Alignment.Center) {
+                    val preview = bitmap
+                    if (preview != null) Image(preview, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else WebIcon(WebGlyph.Image, palette.accent.copy(alpha = .75f))
+                    if (active) {
+                        Box(Modifier.align(Alignment.TopStart).padding(9.dp).size(28.dp)
+                            .background(palette.highlight, CircleShape), contentAlignment = Alignment.Center) {
+                            WebIcon(WebGlyph.Check, palette.accent, Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Text(scene.label, Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                    style = webType(14, palette.fg, FontWeight.Medium),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(
-            text = scene.label,
-            modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 8.dp),
-            style = TextStyle(
-                fontFamily = SystemSans,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Ink,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val deleteLabel = tr("scene.deleteTile")
+        VivianGrowthButton(onDelete,
+            Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 3.dp)
+                .semantics { contentDescription = deleteLabel }) {
+            Box(
+                Modifier.size(34.dp).background(palette.surface, CircleShape).border(1.dp, palette.border, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(17.dp), tint = palette.fg)
+            }
+        }
     }
 }
 
 @Composable
 private fun AddSceneDialog(
+    palette: WebMobilePalette,
     onDismiss: () -> Unit,
     onAddUrl: (String, String) -> Unit,
     onAddUpload: (String, Uri) -> Unit,
 ) {
-    var label by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var uri by remember { mutableStateOf<Uri?>(null) }
-    var mode by remember { mutableStateOf(0) }
-
+    var label by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var uri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var mode by rememberSaveable { mutableIntStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
         if (picked != null) uri = picked
     }
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = Color(0xFFF9F7FA),
-        title = {
-            Text(
-                tr("scene.addTitle"),
-                style = TextStyle(fontFamily = SystemSans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Ink),
-            )
-        },
+        shape = RoundedCornerShape(26.dp),
+        containerColor = palette.surface,
+        title = { Text(tr("scene.addTitle"), style = webType(20, palette.fg, FontWeight.SemiBold)) },
         text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    TagSelectable(tr("scene.tabUpload"), mode == 0, Icons.Rounded.Upload) { mode = 0 }
-                    TagSelectable(tr("scene.tabLink"), mode == 1, Icons.Rounded.Link) { mode = 1 }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SceneFormChoice(tr("scene.tabUpload"), Icons.Rounded.Upload, mode == 0, palette,
+                        Modifier.weight(1f)) { mode = 0 }
+                    SceneFormChoice(tr("scene.tabLink"), Icons.Rounded.Link, mode == 1, palette,
+                        Modifier.weight(1f)) { mode = 1 }
                 }
-                Spacer(Modifier.height(13.dp))
-                WebTextField(
-                    value = label,
-                    onValueChange = { if (it.length <= 50) label = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = tr("scene.namePh"),
-                )
-                Spacer(Modifier.height(9.dp))
+                SceneField(label, { if (it.length <= 50) label = it }, tr("scene.namePh"), palette)
                 if (mode == 0) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x8CFFFFFF))
-                            .border(1.dp, Color(0x26241329), RoundedCornerShape(12.dp))
-                            .clickable {
-                                picker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                            .padding(horizontal = 13.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Upload, null, tint = InkMuted, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(9.dp))
-                        Text(
-                            text = if (uri == null) tr("scene.pickImage") else tr("scene.pickedImage"),
-                            style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = Ink),
-                        )
+                    SceneFormChoice(tr(if (uri == null) "scene.pickImage" else "scene.pickedImage"),
+                        Icons.Rounded.Upload, uri != null, palette, Modifier.fillMaxWidth()) {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                 } else {
-                    WebTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = "https://…",
-                    )
+                    SceneField(url, { url = it }, "https://", palette, KeyboardType.Uri)
                 }
-                Spacer(Modifier.height(9.dp))
-                Text(
-                    text = tr("scene.note"),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, lineHeight = 17.sp, color = InkSoft),
-                )
+                Text(tr("scene.note"), style = webType(12, palette.muted))
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    if (mode == 0) {
-                        uri?.let { onAddUpload(label.trim(), it) }
-                    } else {
-                        onAddUrl(label.trim(), url.trim())
-                    }
-                },
-                enabled = label.isNotBlank() && (if (mode == 0) uri != null else url.isNotBlank()),
-            ) {
-                Text(tr("scene.addConfirm"), color = InkMuted)
+            SceneDialogAction(tr("scene.addConfirm"), palette.accent,
+                enabled = label.isNotBlank() && (if (mode == 0) uri != null else url.isNotBlank())) {
+                if (mode == 0) uri?.let { onAddUpload(label.trim(), it) }
+                else onAddUrl(label.trim(), url.trim())
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(tr("cancel"), color = InkSoft)
+        dismissButton = { SceneDialogAction(tr("cancel"), palette.muted, action = onDismiss) },
+    )
+}
+
+@Composable
+private fun SceneFormChoice(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    chosen: Boolean,
+    palette: WebMobilePalette,
+    modifier: Modifier,
+    action: () -> Unit,
+) {
+    VivianGrowthAction(action, modifier.height(48.dp).semantics { selected = chosen }) {
+        val shape = RoundedCornerShape(15.dp)
+        Row(
+            Modifier.fillMaxSize().background(if (chosen) palette.highlight else palette.subtle, shape)
+                .border(1.dp, palette.border, shape).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(icon, null, Modifier.size(17.dp), tint = palette.accent)
+            Text(label, style = webType(13, palette.fg), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun SceneField(value: String, change: (String) -> Unit, hint: String, palette: WebMobilePalette,
+                       keyboardType: KeyboardType = KeyboardType.Text) {
+    val shape = RoundedCornerShape(15.dp)
+    BasicTextField(
+        value = value, onValueChange = change, singleLine = true,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+        textStyle = webType(15, palette.fg), cursorBrush = SolidColor(palette.accent),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.subtle, shape)
+                .border(1.dp, palette.border, shape).padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(hint, style = webType(15, palette.muted), maxLines = 1)
+                inner()
             }
         },
     )
 }
 
 @Composable
-private fun TagSelectable(
-    text: String,
-    selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) Color(0xFFE0D6FF) else Color(0x73FFFFFF))
-            .border(
-                1.dp,
-                if (selected) Color(0x80B98AD6) else Color(0x26241329),
-                CircleShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = Ink,
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = text,
-            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = Ink),
-        )
+private fun SceneDialogAction(label: String, tint: Color, enabled: Boolean = true, action: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    TextButton(enabled = enabled, onClick = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        action()
+    }) {
+        Text(label, style = webType(14, if (enabled) tint else tint.copy(alpha = .45f), FontWeight.SemiBold))
     }
 }
