@@ -20,6 +20,7 @@ import com.celestiasora.vivian.data.CloudModelPack
 import com.celestiasora.vivian.data.Live2dStore
 import com.celestiasora.vivian.data.LocalAvatarPackPrefix
 import com.celestiasora.vivian.data.LocalModelPack
+import com.celestiasora.vivian.data.avatarManifest
 import com.celestiasora.vivian.data.MemoryItem
 import com.celestiasora.vivian.data.SceneItem
 import com.celestiasora.vivian.data.Screen
@@ -1270,14 +1271,15 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun syncModel(packId: String) {
+    fun syncModel(packId: String, requestedEntry: String? = null) {
         if (_state.value.syncingModelId != null) return
         val pack = _state.value.models.find { it.id == packId } ?: return
-        val modelId = _state.value.activeModelId
-            ?.takeIf { it.startsWith("$packId:") }
-            ?: pack.manifests.firstOrNull()?.let { "$packId:${it.path}" }
-            ?: return
-        val manifestPath = modelId.removePrefix("$packId:")
+        val entries = pack.manifests.filter { avatarManifest(it.path) }
+        if (requestedEntry != null && entries.none { it.path == requestedEntry }) return
+        val manifestPath = requestedEntry ?: _state.value.activeModelId
+            ?.takeIf { it.startsWith("$packId:") }?.substringAfter(':')?.takeIf { current -> entries.any { it.path == current } }
+            ?: entries.firstOrNull()?.path ?: return
+        val modelId = "$packId:$manifestPath"
         viewModelScope.launch {
             try {
                 downloadPack(packId, pack.name, manifestPath)

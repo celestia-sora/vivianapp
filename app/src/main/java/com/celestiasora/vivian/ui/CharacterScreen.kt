@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.celestiasora.vivian.data.CloudModelPack
 import com.celestiasora.vivian.data.LocalAvatarPackPrefix
+import com.celestiasora.vivian.data.avatarManifest
 import com.celestiasora.vivian.ui.theme.Accent
 import com.celestiasora.vivian.ui.theme.DangerInk
 import com.celestiasora.vivian.ui.theme.Ink
@@ -91,13 +92,16 @@ private val textureQualityOptions = listOf(
 private fun loadCurrentPack(
     state: AppState,
     packId: String,
-    onSyncModel: (String) -> Unit,
+    onSyncModel: (String, String?) -> Unit,
     onSelectModel: (String) -> Unit,
+    requestedEntry: String? = null,
 ) {
-    state.syncedModelPacks[packId]?.let { localPack ->
-        val modelId = "$packId:${localPack.manifestPath}"
+    val local = state.syncedModelPacks[packId]
+    val entry = requestedEntry ?: local?.manifestPath
+    if (local != null && entry != null && (local.manifestPath == entry || entry in local.media)) {
+        val modelId = "$packId:$entry"
         if (state.activeModelId != modelId) onSelectModel(modelId)
-    } ?: onSyncModel(packId)
+    } else onSyncModel(packId, requestedEntry)
 }
 
 @Composable
@@ -106,7 +110,7 @@ fun CharacterScreen(
     onBack: () -> Unit,
     onClose: () -> Unit,
     onRefreshModels: () -> Unit,
-    onSyncModel: (String) -> Unit,
+    onSyncModel: (String, String?) -> Unit,
     onSelectModel: (String) -> Unit,
     onUnloadModel: () -> Unit,
     onDeleteDeviceModel: (String) -> Unit,
@@ -228,7 +232,7 @@ private fun CharacterTab(label: String, selected: Boolean, onClick: () -> Unit) 
 private fun ModelsTab(
     state: AppState,
     onRefreshModels: () -> Unit,
-    onSyncModel: (String) -> Unit,
+    onSyncModel: (String, String?) -> Unit,
     onSelectModel: (String) -> Unit,
     onUnloadModel: () -> Unit,
     onDeleteDeviceModel: (String) -> Unit,
@@ -297,6 +301,24 @@ private fun ModelsTab(
             }
             Spacer(Modifier.height(13.dp))
             StatusLine(state, pack)
+            val availableEntries = pack.manifests.filter { avatarManifest(it.path) }
+            if (availableEntries.size > 1) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    availableEntries.forEach { entry ->
+                        val format = when {
+                            entry.path.endsWith(".vrm", true) -> "VRM"
+                            entry.path.endsWith(".fbx", true) -> "FBX"
+                            else -> "Live2D"
+                        }
+                        val selected = state.activeModelId == "${pack.id}:${entry.path}"
+                        TextButton(onClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel, entry.path) },
+                            enabled = !busy && !selected) {
+                            Text("${entry.name} · $format", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
 
             val activeOnDevice = state.activeModelId?.startsWith("${pack.id}:") == true
             val downloading = state.syncingModelId == pack.id
