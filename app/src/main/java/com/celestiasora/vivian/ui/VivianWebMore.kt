@@ -1,7 +1,7 @@
 package com.celestiasora.vivian.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +28,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.celestiasora.vivian.data.Screen
 import com.celestiasora.vivian.data.ThemeMode
+import kotlinx.coroutines.delay
 
 internal data class WebMoreEntry(val id: String, val text: String, val keywords: String)
 internal fun webMoreVisible(entries: List<WebMoreEntry>, query: String, pinned: Set<String>): List<WebMoreEntry> {
@@ -61,7 +62,6 @@ internal fun VivianWebMore(
     onCall: (() -> Unit)? = null,
 ) {
     val palette = webMobilePalette(themeMode)
-    val haptic = rememberH()
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("vivian_more", Context.MODE_PRIVATE) }
     var pinned by remember(preferences) { mutableStateOf(preferences.getStringSet("pinned", emptySet()).orEmpty().toSet()) }
@@ -69,8 +69,22 @@ internal fun VivianWebMore(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var searchFocused by remember { mutableStateOf(false) }
+    var afterPress by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun finishPress(press: VivianControlPress, action: () -> Unit) {
+        if (afterPress != null) return
+        press.activate()
+        // On a fast tap the destination replaces More before its down-state can draw.
+        // Keep just the source visible for one short release beat, unless animation is off.
+        if (ValueAnimator.areAnimatorsEnabled()) afterPress = action else action()
+    }
+    LaunchedEffect(afterPress) {
+        val action = afterPress ?: return@LaunchedEffect
+        delay(64)
+        afterPress = null
+        action()
+    }
+
     fun togglePin(id: String) {
-        haptic(H.Medium)
         pinned = if (id in pinned) pinned - id else pinned + id
         preferences.edit().putStringSet("pinned", pinned.toSet()).apply()
     }
@@ -92,7 +106,6 @@ internal fun VivianWebMore(
     val screens = mapOf("plugins" to Screen.PLUGINS, "conversations" to Screen.CONVERSATIONS, "memories" to Screen.MEMORY,
         "character" to Screen.CHARACTER, "scenes" to Screen.SCENES, "voice" to Screen.VOICE, "status" to Screen.STATUS)
     fun activate(id: String) {
-        haptic(H.Light)
         when (id) {
             "personality" -> onPersonality()
             "call" -> onCall?.invoke()
@@ -113,8 +126,12 @@ internal fun VivianWebMore(
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.widthIn(max = 800.dp).fillMaxWidth()) {
             WebMobileHeader(hold, palette,
-                leading = { WebRoundControl(WebGlyph.Menu, menu, palette, onOpenDrawer) },
-                trailing = { WebRoundControl(WebGlyph.Settings, tr("title.settings"), palette) { onNavigate(Screen.SETTINGS) } },
+                leading = { MoreRoundControl(WebGlyph.Menu, menu, palette, afterPress == null) { press ->
+                    finishPress(press, onOpenDrawer)
+                } },
+                trailing = { MoreRoundControl(WebGlyph.Settings, tr("title.settings"), palette, afterPress == null) { press ->
+                    finishPress(press) { onNavigate(Screen.SETTINGS) }
+                } },
                 quiet = true)
         }
         Box(Modifier.weight(1f).widthIn(max = 800.dp).fillMaxWidth()) {
@@ -126,31 +143,48 @@ internal fun VivianWebMore(
                     val canPin = card.id != "plugins"
                     val pinnedCard = canPin && card.id in pinned
                     val shape = RoundedCornerShape(23.dp)
-                    Column(Modifier.animateItem(placementSpec = spring()).heightIn(min = 102.dp)
-                        .shadow(if (palette.dark) 0.dp else 2.dp, shape).clip(shape).background(palette.surface)
-                        .border(1.dp, if (pinnedCard) palette.accent else palette.border, shape)
-                        .onPreviewKeyEvent { event ->
-                            if (canPin && event.type == KeyEventType.KeyDown && event.key == Key.P &&
-                                !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
-                                if (event.nativeKeyEvent.repeatCount == 0) togglePin(card.id)
-                                true
-                            } else false
-                        }
-                        .combinedClickable(role = Role.Button, onClick = { activate(card.id) },
-                            onLongClick = if (canPin) ({ togglePin(card.id) }) else null,
-                            onLongClickLabel = if (!canPin) null else if (pinnedCard) unpin else pin,
-                            hapticFeedbackEnabled = false)
-                        .semantics { if (pinnedCard) stateDescription = marked }
-                        .testTag("vivian-more-${card.id}").padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-                        Text(card.text, style = webType(16, palette.fg, FontWeight.Medium), maxLines = 2)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            Box(Modifier.size(34.dp).background(if (card.id == "plugins") Color(0xFFC9F1E4) else palette.highlight,
-                                RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
-                                WebIcon(icons.getValue(card.id), if (card.id == "plugins") Color(0xFF156E55) else palette.accent,
-                                    Modifier.size(20.dp))
+                    val press = rememberVivianControlPress(scaleUp = 1.055f)
+                    fun holdPin() {
+                        if (!canPin || afterPress != null) return
+                        press.activate(HapticFeedbackType.LongPress)
+                        togglePin(card.id)
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 102.dp)
+                            .onPreviewKeyEvent { event ->
+                                if (canPin && afterPress == null && event.type == KeyEventType.KeyDown && event.key == Key.P &&
+                                    !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+                                    if (event.nativeKeyEvent.repeatCount == 0) holdPin()
+                                    true
+                                } else false
                             }
-                            if (pinnedCard) WebIcon(WebGlyph.Pin, palette.accent, Modifier.size(14.dp))
+                            .combinedClickable(
+                                interactionSource = press.interactions, indication = null, enabled = afterPress == null,
+                                role = Role.Button, onClick = { finishPress(press) { activate(card.id) } },
+                                onLongClick = if (canPin) ::holdPin else null,
+                                onLongClickLabel = if (!canPin) null else if (pinnedCard) unpin else pin,
+                                hapticFeedbackEnabled = false,
+                            )
+                            .semantics { if (pinnedCard) stateDescription = marked }
+                            .testTag("vivian-more-${card.id}"),
+                        propagateMinConstraints = true,
+                    ) {
+                        Column(
+                            press.visual.fillMaxWidth()
+                                .shadow(if (palette.dark) 0.dp else 2.dp, shape).clip(shape).background(palette.surface)
+                                .border(1.dp, if (pinnedCard) palette.accent else palette.border, shape)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                        ) {
+                            Text(card.text, style = webType(16, palette.fg, FontWeight.Medium), maxLines = 2)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                                Box(Modifier.size(34.dp).background(if (card.id == "plugins") Color(0xFFC9F1E4) else palette.highlight,
+                                    RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                                    WebIcon(icons.getValue(card.id), if (card.id == "plugins") Color(0xFF156E55) else palette.accent,
+                                        Modifier.size(20.dp))
+                                }
+                                if (pinnedCard) WebIcon(WebGlyph.Pin, palette.accent, Modifier.size(14.dp))
+                            }
                         }
                     }
                 }
@@ -179,19 +213,41 @@ internal fun VivianWebMore(
                 })
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 if (query.isNotBlank()) {
-                    IconButton(
-                        onClick = {
-                            query = ""
-                            haptic(H.Light)
-                            if (!searchFocused) focusRequester.requestFocus()
-                        },
-                        modifier = Modifier.fillMaxSize().testTag("vivian-more-clear")
-                            .semantics { contentDescription = clear },
+                    val press = rememberVivianControlPress()
+                    Box(
+                        Modifier.fillMaxSize().testTag("vivian-more-clear").semantics { contentDescription = clear }
+                            .clickable(press.interactions, indication = null, enabled = afterPress == null, role = Role.Button) {
+                                val oldQuery = query
+                                finishPress(press) {
+                                    if (query == oldQuery) query = ""
+                                    if (!searchFocused) focusRequester.requestFocus()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(WebGlyph.Close, palette.fg)
+                        WebIcon(WebGlyph.Close, palette.fg, press.visual.size(24.dp))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MoreRoundControl(
+    glyph: WebGlyph, label: String, palette: WebMobilePalette, enabled: Boolean,
+    action: (VivianControlPress) -> Unit,
+) {
+    val press = rememberVivianControlPress()
+    Box(
+        Modifier.size(48.dp).semantics { contentDescription = label }
+            .clickable(press.interactions, indication = null, enabled = enabled, role = Role.Button) { action(press) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(press.visual.matchParentSize().shadow(if (palette.dark) 0.dp else 2.dp, CircleShape)
+            .clip(CircleShape).background(palette.surface).border(1.dp, palette.border, CircleShape),
+            contentAlignment = Alignment.Center) {
+            WebIcon(glyph, palette.fg)
         }
     }
 }

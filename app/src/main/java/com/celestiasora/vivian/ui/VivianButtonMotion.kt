@@ -45,6 +45,47 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/** Separate motion pixels from the click target so the card, icon, or tile scales independently. */
+internal class VivianControlPress(
+    val interactions: MutableInteractionSource,
+    val visual: Modifier,
+    private val activated: (HapticFeedbackType) -> Unit,
+) {
+    fun activate(type: HapticFeedbackType = HapticFeedbackType.TextHandleMove) = activated(type)
+}
+
+@Composable
+internal fun rememberVivianControlPress(
+    enabled: Boolean = true,
+    scaleUp: Float = 1.09f,
+): VivianControlPress {
+    val motion = ValueAnimator.areAnimatorsEnabled()
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    var pulse by remember { mutableIntStateOf(0) }
+    var tail by remember { mutableStateOf(false) }
+    LaunchedEffect(pulse, motion) {
+        tail = motion && pulse > 0
+        if (tail) {
+            delay(72)
+            tail = false
+        }
+    }
+    val scale by animateFloatAsState(
+        if (motion && enabled && (pressed || tail)) scaleUp else 1f,
+        spring(dampingRatio = .77f, stiffness = 570f), label = "vivian-own-button",
+    )
+    val haptic = LocalHapticFeedback.current
+    val visual = Modifier.graphicsLayer {
+        scaleX = if (motion) scale else 1f
+        scaleY = if (motion) scale else 1f
+    }
+    return VivianControlPress(source, visual) { type ->
+        haptic.performHapticFeedback(type)
+        if (motion) pulse++
+    }
+}
+
 /** The finger target and the measured anchor stay put. Only this button's pixels grow. */
 @Composable
 internal fun VivianGrowthButton(
@@ -63,29 +104,12 @@ internal fun VivianGrowthAction(
     onAnchor: ((Rect) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val motion = ValueAnimator.areAnimatorsEnabled()
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    var pulse by remember { mutableIntStateOf(0) }
-    var tail by remember { mutableStateOf(false) }
-    LaunchedEffect(pulse, motion) {
-        tail = motion && pulse > 0
-        if (tail) {
-            delay(72)
-            tail = false
-        }
-    }
-    val scale by animateFloatAsState(
-        if (motion && enabled && (pressed || tail)) 1.09f else 1f,
-        spring(dampingRatio = .77f, stiffness = 570f), label = "vivian-own-button",
-    )
-    val haptic = LocalHapticFeedback.current
+    val press = rememberVivianControlPress(enabled)
     Box(
         modifier.size(48.dp).clickable(
-            interactionSource = source, indication = null, enabled = enabled, role = Role.Button,
+            interactionSource = press.interactions, indication = null, enabled = enabled, role = Role.Button,
         ) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            if (motion) pulse++
+            press.activate()
             action()
         },
         contentAlignment = Alignment.Center,
@@ -95,10 +119,7 @@ internal fun VivianGrowthAction(
             onAnchor(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())))
         }
         Box(measure, contentAlignment = Alignment.Center, propagateMinConstraints = true) {
-            Box(Modifier.graphicsLayer {
-                scaleX = if (motion) scale else 1f
-                scaleY = if (motion) scale else 1f
-            }, contentAlignment = Alignment.Center, content = content)
+            Box(press.visual, contentAlignment = Alignment.Center, content = content)
         }
     }
 }
