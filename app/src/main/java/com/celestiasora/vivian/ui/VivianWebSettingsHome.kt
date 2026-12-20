@@ -156,12 +156,10 @@ internal fun VivianWebSettingsHome(
             item("personality") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     WebSettingsHeading(webCopy("Personality & chat style", "ปรับนิสัยและสไตล์การคุย", "性格と話し方", "성격과 대화 스타일", "个性与聊天风格"), palette)
-                    OutlinedTextField(instructions, { if (it.length <= 2000) instructions = it }, Modifier.fillMaxWidth(),
-                        label = { Text(tr("set.instructions")) }, minLines = 3,
-                        textStyle = webType(15, palette.fg), shape = RoundedCornerShape(18.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, unfocusedBorderColor = palette.border,
-                            focusedContainerColor = palette.surface, unfocusedContainerColor = palette.surface,
-                            focusedLabelColor = palette.accent, unfocusedLabelColor = palette.muted))
+                    VivianSafeInput(instructions, { if (it.length <= 2000) instructions = it },
+                        tr("set.instructions"), palette.fg, palette.muted, palette.border, palette.accent, palette.surface,
+                        modifier = Modifier.fillMaxWidth(), fieldModifier = Modifier.testTag("vivian-personality-field"),
+                        singleLine = false, minLines = 3, style = webType(15, palette.fg))
                     Text("${instructions.length} / 2000", Modifier.align(Alignment.End), style = webType(12, palette.muted))
                     WebSettingsRow(tr("save"), palette, { onSaveInstructions(instructions) },
                         enabled = !state.savingInstructions && instructions.trim() != state.customInstructions.trim())

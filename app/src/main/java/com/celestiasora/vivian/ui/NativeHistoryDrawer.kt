@@ -91,10 +91,10 @@ internal fun NativeHistoryDrawer(
                 color = surface, contentColor = ink, shadowElevation = 10.dp) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(14.dp)) {
                         if (searching) {
-                            OutlinedTextField(value = query, onValueChange = { query = it.take(120) },
-                                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus), enabled = visible,
-                                singleLine = true, label = { Text(tr("conv.searchPh")) },
-                                trailingIcon = {
+                            VivianSafeInput(value = query, onChange = { query = it.take(120) }, label = tr("conv.searchPh"),
+                                ink = ink, muted = muted, line = border, accent = accent, surface = surface,
+                                modifier = Modifier.fillMaxWidth(), fieldModifier = Modifier.focusRequester(searchFocus), enabled = visible,
+                                trailing = {
                                     IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Rounded.Close, close) }
                                 })
                         }

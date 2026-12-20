@@ -258,16 +258,11 @@ private fun GatewayField(
     options: KeyboardOptions, actions: KeyboardActions = KeyboardActions.Default,
     secret: Boolean = false, trailing: (@Composable () -> Unit)? = null,
 ) {
-    OutlinedTextField(
-        value, onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) },
-        singleLine = true, shape = RoundedCornerShape(12.dp), keyboardOptions = options,
-        keyboardActions = actions, trailingIcon = trailing,
+    VivianSafeInput(
+        value, onChange, label, colors.fg, colors.muted, colors.border, colors.accent,
+        modifier = Modifier.fillMaxWidth(), keyboardOptions = options,
+        keyboardActions = actions, trailing = trailing,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.fg, unfocusedTextColor = colors.fg,
-            focusedLabelColor = colors.accent, unfocusedLabelColor = colors.muted,
-            focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border, cursorColor = colors.accent,
-        ),
     )
 }
 
