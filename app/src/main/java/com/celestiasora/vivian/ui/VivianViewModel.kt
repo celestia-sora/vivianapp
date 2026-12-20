@@ -458,12 +458,22 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateInput(value: String) = _state.update { it.copy(input = value) }
 
-    fun send() {
+    private data class FailedTurn(val conversationId: String, val user: ChatMessage, val reply: ChatMessage, val attachment: Attachment?, val target: Screen)
+
+    private var failedTurn: FailedTurn? = null
+
+    fun send() { sendChat() }
+
+    fun sendFromCompanion() { dispatchChat(null, Screen.COMPANION) }
+
+    fun sendChat(): String? = dispatchChat(null, Screen.CHAT)
+
+    private fun dispatchChat(retry: FailedTurn?, target: Screen): String? {
         val current = _state.value
-        if (current.sending || current.token == null) return
-        val text = current.input.trim()
-        val attachment = current.attachment
-        if (text.isEmpty() && attachment == null) return
+        if (current.sending || current.token == null || current.loadingMessages) return null
+        val text = retry?.user?.text ?: current.input.trim()
+        val attachment = if (retry != null) retry.attachment else current.attachment
+        if (text.isEmpty() && attachment == null) return null
 
         val conversationId = current.conversationId.ifBlank { UUID.randomUUID().toString() }
         val create = conversationId !in current.cloudIds
@@ -471,34 +481,37 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         val title = current.conversationTitle.ifBlank {
             titleSource.replace('\n', ' ').trim().take(60).ifBlank { "Daily Talk" }
         }
-        val userMessageId = UUID.randomUUID().toString()
-        val assistantMessageId = UUID.randomUUID().toString()
-        val userMessage = ChatMessage(
+        val userMessageId = retry?.user?.id ?: UUID.randomUUID().toString()
+        val assistantMessageId = retry?.reply?.id ?: UUID.randomUUID().toString()
+        val userMessage = retry?.user?.copy(failed = false) ?: ChatMessage(
             id = userMessageId,
             role = "user",
             text = text.ifBlank { tr("chat.imageSent") },
             timestamp = Instant.now().toString(),
             hasImage = attachment != null,
         )
-        val pending = ChatMessage(
+        val pending = retry?.reply ?: ChatMessage(
             id = assistantMessageId,
             role = "assistant",
             text = "",
             timestamp = Instant.now().toString(),
             pending = true,
         )
-        val nextMessages = current.messages + userMessage + pending
+        val nextMessages = if (retry == null) current.messages + userMessage + pending
+        else current.messages.map { if (it.id == userMessageId) userMessage else it } + pending
+        val turn = FailedTurn(conversationId, userMessage, pending, attachment, target)
+        failedTurn = null
         _state.update {
             it.copy(
                 conversationId = conversationId,
                 conversationTitle = title,
                 messages = nextMessages,
-                input = "",
-                attachment = null,
+                input = if (retry == null) "" else it.input,
+                attachment = if (retry == null) null else it.attachment,
                 sending = true,
                 errorBanner = null,
                 lastFailedText = null,
-                screen = Screen.CHAT,
+                screen = target,
             )
         }
         persist()
@@ -544,6 +557,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 speak(result.text)
             } catch (error: Exception) {
                 if (signOutIfAuth(error)) return@launch
+                if (_state.value.conversationId == conversationId) failedTurn = turn
                 _state.update { state ->
                     state.copy(
                         messages = state.messages
@@ -557,22 +571,21 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 persist()
             }
         }
+        return userMessageId
     }
 
     fun retryLast() {
-        val text = _state.value.lastFailedText ?: return
-        _state.update {
-            it.copy(
-                messages = it.messages.filterNot { message -> message.failed },
-                input = text.takeIf { value -> value != tr("chat.imageSent") } ?: "",
-                errorBanner = null,
-                lastFailedText = null,
-            )
+        val current = _state.value
+        val turn = failedTurn ?: return
+        if (turn.conversationId == current.conversationId && current.messages.lastOrNull()?.let { it.id == turn.user.id && it.failed } == true) {
+            dispatchChat(turn, turn.target)
         }
-        send()
     }
 
-    fun clearError() = _state.update { it.copy(errorBanner = null, lastFailedText = null) }
+    fun clearError() {
+        failedTurn = null
+        _state.update { it.copy(errorBanner = null, lastFailedText = null) }
+    }
 
     fun attachImage(uri: Uri, onPrepared: (Boolean) -> Unit = {}) {
         viewModelScope.launch {

@@ -2,6 +2,19 @@ package com.celestiasora.vivian.ui
 
 import android.Manifest
 import android.animation.ValueAnimator
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -131,6 +144,9 @@ private fun uiText(en: String, th: String, ja: String, ko: String, zh: String): 
     UiLang.ZH -> zh
 }
 
+private data class SendFlight(val id: String, val from: Rect, val text: String, val photo: ImageBitmap?)
+private class ChatBounds { var composer: Rect? = null; var root = androidx.compose.ui.geometry.Offset.Zero }
+
 /** Native chat only. Companion owns the camera and its existing full-screen presentation. */
 @Composable
 fun NativeTextChat(
@@ -142,24 +158,34 @@ fun NativeTextChat(
 ) {
     val tones = nativeChatTones(state.themeMode)
     val context = LocalContext.current
-    val listState = rememberLazyListState()
+    val listState = androidx.compose.runtime.key(state.conversationId) { rememberLazyListState() }
+    val bounds = remember { ChatBounds() }
+    val photos = remember(state.token) { mutableStateMapOf<String, ImageBitmap>() }
+    var flight by remember { mutableStateOf<SendFlight?>(null) }
+    var destination by remember { mutableStateOf<Rect?>(null) }
+    val progress = remember(flight?.id) { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
     val motion = ValueAnimator.areAnimatorsEnabled()
     fun feedback() = haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     var fieldFocused by remember { mutableStateOf(false) }
-    var turn by remember { mutableStateOf<Pair<String?, String>?>(null) }
-    val entered = remember { mutableSetOf<String>() }
     var preparing by remember { mutableStateOf(false) }
     var micError by remember { mutableStateOf(false) }
-    var followedConversation by remember { mutableStateOf<String?>(null) }
-    var followedUserMessage by remember { mutableStateOf<String?>(null) }
-    val canUseInput = !state.sending && !state.loadingMessages && !state.recording && !state.transcribing
-    val canSend = canUseInput && !preparing && (state.input.isNotBlank() || state.attachment != null)
+    val canUseInput = !state.loadingMessages && !state.recording && !state.transcribing
+    val canSend = canUseInput && !state.sending && !preparing && (state.input.isNotBlank() || state.attachment != null)
     fun send() {
-        if (canSend) {
-            feedback()
-            vm.send()
+        if (!canSend) return
+        val caption = state.input.trim()
+        val photo = state.attachment?.preview
+        val origin = bounds.composer
+        val id = vm.sendChat() ?: return
+        feedback()
+        if (photo != null) {
+            if (photos.size >= 8) photos.keys.firstOrNull()?.let { photos.remove(it) }
+            photos[id] = photo
         }
+        destination = null
+        flight = if (motion && origin != null) SendFlight(id, origin, caption, photo) else null
+        listState.requestScrollToItem(0)
     }
     val wasRecording by rememberUpdatedState(state.recording)
     DisposableEffect(vm) {
@@ -178,30 +204,21 @@ fun NativeTextChat(
         if (allowed && currentCanStartMic) vm.startRecording(autoSendAtTimeout = false)
     }
 
-    LaunchedEffect(state.conversationId, state.messages.size, state.messages.lastOrNull()?.pending) {
-        if (state.messages.isEmpty()) {
-            turn = null
-            entered.clear()
-            followedConversation = state.conversationId
-            followedUserMessage = null
-            return@LaunchedEffect
-        }
-        val layout = listState.layoutInfo
-        val atTail = (layout.visibleItemsInfo.lastOrNull()?.index ?: 0) >= layout.totalItemsCount - 3
-        val latestUser = state.messages.lastOrNull { it.role == "user" }?.id
-        val changedConversation = followedConversation != state.conversationId
-        val justSent = state.sending && latestUser != null && latestUser != followedUserMessage
-        if (changedConversation || justSent) {
-            entered.clear()
-            turn = if (justSent) latestUser to state.messages.last().id else null
-        }
-        followedConversation = state.conversationId
-        followedUserMessage = latestUser
-        if (atTail || changedConversation || justSent) listState.scrollToItem(state.messages.lastIndex)
+    val flightId = flight?.id
+    val hasTarget = flightId != null && state.messages.any { it.id == flightId }
+    LaunchedEffect(flightId, hasTarget, motion) {
+        if (flightId != null && (!hasTarget || !motion)) flight = null
+    }
+    LaunchedEffect(flightId, destination != null) {
+        val active = flight ?: return@LaunchedEffect
+        if (destination == null) delay(450)
+        else progress.animateTo(1f, tween(370, easing = BubbleArrival))
+        if (flight?.id == active.id) flight = null
     }
 
+    Box(modifier.fillMaxSize().onGloballyPositioned { bounds.root = it.boundsInRoot().topLeft }) {
     Column(
-        modifier.fillMaxSize().background(tones.background).statusBarsPadding().imePadding(),
+        Modifier.fillMaxSize().background(tones.background).statusBarsPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 14.dp)) {
@@ -211,7 +228,7 @@ fun NativeTextChat(
                 modifier = Modifier.align(Alignment.CenterStart),
             ) { ChatGlyph(Glyph.Menu, tr("chat.mainMenu"), size = 23.dp) }
 
-            if (state.messages.isNotEmpty()) Column(
+            Column(
                 Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -232,7 +249,7 @@ fun NativeTextChat(
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     ChatGlyph(if (state.messages.isEmpty()) Glyph.AudioLines else Glyph.Phone,
-                        uiText("Call Vivian", "โทรหา Vivian", "Vivianに電話", "Vivian에게 전화", "致电 Vivian"),
+                        uiText("Call Vivian", "α╣éα╕ùα╕úα╕½α╕▓ Vivian", "Vivianπü½Θ¢╗Φ⌐▒", "Vivian∞ùÉΩ▓î ∞áäφÖö", "Φç┤τö╡ Vivian"),
                     )
                 }
             }
@@ -248,16 +265,18 @@ fun NativeTextChat(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    reverseLayout = true,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(state.messages, key = { it.id }) { message ->
-                        val isFresh = message.id == turn?.first || message.id == turn?.second
-                        NativeChatBubble(message, tones, motion, isFresh, entered)
+                    items(state.messages.asReversed(), key = { it.id }) { message ->
+                        val moving = message.id == flightId
+                        NativeChatBubble(message, tones, motion, photos[message.id], moving) {
+                            if (moving && it.width > 0 && it.height > 0) destination = it
+                        }
                     }
                 }
             }
         }
-
         Column(contentWidth.padding(start = 14.dp, end = 14.dp, bottom = 6.dp)) {
             val message = state.errorBanner ?: if (micError) tr("chat.micPermission") else null
             if (message != null) {
@@ -268,11 +287,11 @@ fun NativeTextChat(
                     Text(message, Modifier.weight(1f), color = tones.error, style = MaterialTheme.typography.bodySmall)
                     if (state.lastFailedText != null) {
                         TextButton(onClick = { feedback(); vm.retryLast() }, enabled = !state.sending) {
-                            Text(uiText("Retry", "ลองอีกครั้ง", "再試行", "다시 시도", "重试"), color = tones.action)
+                            Text(uiText("Retry", "α╕Ñα╕¡α╕çα╕¡α╕╡α╕üα╕äα╕úα╕▒α╣ëα╕ç", "σåìΦ⌐ªΦíî", "δïñ∞ï£ ∞ï£δÅä", "ΘçìΦ»ò"), color = tones.action)
                         }
                     }
                     IconButton(onClick = { micError = false; vm.clearError() }) {
-                        ChatGlyph(Glyph.Close, uiText("Dismiss error", "ปิดข้อความแจ้งเตือน", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
+                        ChatGlyph(Glyph.Close, uiText("Dismiss error", "α╕¢α╕┤α╕öα╕éα╣ëα╕¡α╕äα╕ºα╕▓α╕íα╣üα╕êα╣ëα╕çα╣Çα╕òα╕╖α╕¡α╕Ö", "πé¿πâ⌐πâ╝πéÆΘûëπüÿπéï", "∞ÿñδÑÿ δï½Ω╕░", "σà│Θù¡ΘöÖΦ»»"), tint = tones.muted)
                     }
                 }
             }
@@ -289,7 +308,7 @@ fun NativeTextChat(
                     )
                     Text(tr("chat.attached"), Modifier.padding(start = 9.dp).weight(1f), color = tones.muted, style = MaterialTheme.typography.bodySmall)
                     IconButton(onClick = { feedback(); vm.clearAttachment() }, enabled = !preparing) {
-                        ChatGlyph(Glyph.Close, uiText("Remove photo", "เอารูปออก", "写真を削除", "사진 제거", "移除照片"), tint = tones.text)
+                        ChatGlyph(Glyph.Close, uiText("Remove photo", "α╣Çα╕¡α╕▓α╕úα╕╣α╕¢α╕¡α╕¡α╕ü", "σåÖτ£ƒπéÆσëèΘÖñ", "∞é¼∞ºä ∞á£Ω▒░", "τº╗ΘÖñτàºτëç"), tint = tones.text)
                     }
                 }
             }
@@ -298,7 +317,7 @@ fun NativeTextChat(
                     when {
                         state.recording -> trFormat("chat.listening", "%02d:%02d".format(state.recordSeconds / 60, state.recordSeconds % 60))
                         state.transcribing -> tr("chat.transcribing")
-                        else -> uiText("Preparing photo…", "กำลังเตรียมรูป…", "写真を準備中…", "사진 준비 중…", "正在准备照片…")
+                        else -> uiText("Preparing photoΓÇª", "α╕üα╕│α╕Ñα╕▒α╕çα╣Çα╕òα╕úα╕╡α╕óα╕íα╕úα╕╣α╕¢ΓÇª", "σåÖτ£ƒπéÆµ║ûσéÖΣ╕¡ΓÇª", "∞é¼∞ºä ∞ñÇδ╣ä ∞ñæΓÇª", "µ¡úσ£¿σçåσñçτàºτëçΓÇª")
                     },
                     Modifier.padding(start = 10.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     color = tones.muted, style = MaterialTheme.typography.bodySmall,
@@ -306,7 +325,7 @@ fun NativeTextChat(
             }
             val shape = RoundedCornerShape(32.dp)
             Row(
-                Modifier.fillMaxWidth().height(52.dp).clip(shape).background(tones.surface).border(1.dp, tones.border, shape).padding(horizontal = 3.dp),
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(shape).background(tones.surface).border(1.dp, tones.border, shape).padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
@@ -319,9 +338,10 @@ fun NativeTextChat(
                 BasicTextField(
                     value = state.input,
                     onValueChange = vm::updateInput,
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp).onFocusChanged { fieldFocused = it.isFocused },
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp).onFocusChanged { fieldFocused = it.isFocused }
+                        .onGloballyPositioned { bounds.composer = it.boundsInRoot() },
                     enabled = !state.loadingMessages && !state.recording && !state.transcribing,
-                    singleLine = true,
+                    maxLines = 4,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = tones.text),
                     cursorBrush = SolidColor(tones.action),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -367,8 +387,22 @@ fun NativeTextChat(
             Spacer(Modifier.height(2.dp))
         }
     }
-}
 
+    val active = flight
+    val target = destination
+    if (active != null && target != null && hasTarget) {
+        val density = LocalDensity.current
+        val p = progress.value.coerceIn(0f, 1f)
+        fun mix(from: Float, to: Float) = from + (to - from) * p
+        val x = mix(active.from.left, target.left) - bounds.root.x
+        val y = mix(active.from.top, target.top) - bounds.root.y
+        val w = with(density) { mix(active.from.width, target.width).toDp() }
+        val h = with(density) { mix(active.from.height, target.height).toDp() }
+        ChatBubbleBody(active.text, active.photo, true, tones, Modifier
+            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(w, h).testTag("vivian-chat-flight").semantics { hideFromAccessibility() })
+    }
+    }
+}
 @Composable
 private fun ChatHeaderAction(action: () -> Unit, tones: ChatTones, modifier: Modifier, icon: @Composable () -> Unit) {
     Surface(modifier, CircleShape, color = tones.surface, contentColor = tones.text) {
@@ -387,8 +421,8 @@ private fun ChatGreeting(modifier: Modifier, tones: ChatTones, motion: Boolean) 
         UiLang.ZH -> Locale.SIMPLIFIED_CHINESE
     }
     val day = LocalDate.now().dayOfWeek.getDisplayName(TextStyle.FULL, locale)
-    val greeting = uiText("Happy $day", "สุขสันต์$day", "$day、やっほー", "${day}이네요!", "${day}好呀")
-    val prompt = uiText("What's on your mind?", "วันนี้มีอะไรอยู่ในใจ?", "今日はどんな気分？", "오늘은 무슨 생각 중이에요?", "今天在想什么？")
+    val greeting = uiText("Happy $day", "α╕¬α╕╕α╕éα╕¬α╕▒α╕Öα╕òα╣î$day", "$dayπÇüπéäπüúπü╗πâ╝", "${day}∞¥┤δäñ∞Üö!", "${day}σÑ╜σæÇ")
+    val prompt = uiText("What's on your mind?", "α╕ºα╕▒α╕Öα╕Öα╕╡α╣ëα╕íα╕╡α╕¡α╕░α╣äα╕úα╕¡α╕óα╕╣α╣êα╣âα╕Öα╣âα╕ê?", "Σ╗èµùÑπü»πü⌐πéôπü¬µ░ùσêå∩╝ƒ", "∞ÿñδèÿ∞¥Ç δ¼┤∞è¿ ∞â¥Ω░ü ∞ñæ∞¥┤∞ùÉ∞Üö?", "Σ╗èσñ⌐σ£¿µâ│Σ╗ÇΣ╣ê∩╝ƒ")
     Column(modifier.padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val first = remember { Animatable(if (motion) 0f else 1f) }
@@ -406,39 +440,50 @@ private val ChatArrival = CubicBezierEasing(0.18f, 0.82f, 0.24f, 1f)
 private val BubbleArrival = CubicBezierEasing(0.18f, 0.84f, 0.28f, 1.08f)
 
 @Composable
-private fun NativeChatBubble(message: ChatMessage, tones: ChatTones, motion: Boolean, fresh: Boolean, entered: MutableSet<String>) {
+private fun NativeChatBubble(
+    message: ChatMessage, tones: ChatTones, motion: Boolean, photo: ImageBitmap?, hidden: Boolean,
+    onBounds: (Rect) -> Unit,
+) {
     val outgoing = message.role == "user"
-    val eligible = fresh && !message.pending && !message.failed
-    val appear = remember(message.id, eligible, motion) { motion && eligible && message.id !in entered }
-    val arrival = remember(message.id, appear) { Animatable(if (appear) 0f else 1f) }
-    LaunchedEffect(message.id, appear) {
-        if (appear) {
-            entered.add(message.id)
-            arrival.animateTo(1f, tween(340, easing = BubbleArrival))
-        }
-    }
+    val text = if (outgoing) {
+        if (photo != null && message.text == tr("chat.imageSent")) "" else message.text
+    } else displayChatReply(message.text)
+    if (!message.pending && !outgoing && text.isBlank()) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
-        val shape = RoundedCornerShape(22.dp)
         if (message.pending) {
-            ChatThinking(Modifier.clip(shape).background(tones.incoming), tones.muted, motion)
+            ChatThinking(Modifier.clip(RoundedCornerShape(22.dp)).background(tones.incoming), tones.muted, motion)
         } else {
-            Text(
-                message.text,
-                Modifier.fillMaxWidth(0.86f).wrapContentWidth(if (outgoing) Alignment.End else Alignment.Start)
-                    .graphicsLayer {
-                        val value = arrival.value
-                        alpha = value.coerceIn(0f, 1f)
-                        translationX = (1 - value) * (if (outgoing) 8.dp else (-8).dp).toPx()
-                        translationY = (1 - value) * 9.dp.toPx()
-                    }.clip(shape).background(if (outgoing) tones.outgoing else tones.incoming)
-                    .padding(horizontal = 15.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
-                color = if (outgoing) tones.onOutgoing else tones.text,
-            )
+            ChatBubbleBody(text, photo, outgoing, tones, Modifier.testTag("vivian-chat-message-${message.id}")
+                .fillMaxWidth(.86f).wrapContentWidth(if (outgoing) Alignment.End else Alignment.Start)
+                .graphicsLayer { alpha = if (hidden) 0f else 1f }
+                .then(if (hidden) Modifier.semantics { hideFromAccessibility() } else Modifier)
+                .onGloballyPositioned { onBounds(it.boundsInRoot()) })
         }
     }
 }
 
+private val voiceTag = Regex("""(?i)\[(?:playful|slightly flustered|annoyed|sighs|chuckles|laughs|whispers|gentle|soft|excited|sad|happy)\]""")
+private val unfinishedVoiceTag = Regex("""(?im)^\[(?:slight|playful|annoy|sigh|chuckl|laugh|whisper|gentl|excit|happy)[a-z ]*$""")
+
+internal fun displayChatReply(raw: String): String = raw.replace(voiceTag, "").replace(unfinishedVoiceTag, "").trim()
+
+@Composable
+private fun ChatBubbleBody(text: String, photo: ImageBitmap?, outgoing: Boolean, tones: ChatTones, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(22.dp)).background(if (outgoing) tones.outgoing else tones.incoming)
+            .padding(horizontal = if (photo == null) 15.dp else 6.dp, vertical = if (photo == null) 10.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (photo != null) Image(
+            bitmap = photo, contentDescription = tr("chat.imageWord"), contentScale = ContentScale.Fit,
+            modifier = Modifier.size(width = 224.dp, height = 152.dp).clip(RoundedCornerShape(16.dp)),
+        )
+        if (text.isNotBlank()) Text(text, Modifier.padding(horizontal = if (photo == null) 0.dp else 9.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
+            color = if (outgoing) tones.onOutgoing else tones.text,
+        )
+    }
+}
 @Composable
 private fun ChatThinking(modifier: Modifier, tint: Color, motion: Boolean) {
     val label = tr("chat.thinking")
