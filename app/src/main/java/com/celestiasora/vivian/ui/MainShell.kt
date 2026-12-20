@@ -167,23 +167,12 @@ fun MainShell(
     Box(Modifier.fillMaxSize()) {
      VivianDockFrame(state.screen, state.themeMode, vm::navigate) {
       Box(Modifier.fillMaxSize()) {
-        if (state.screen == Screen.COMPANION) ChatScreen(
+        if (state.screen == Screen.COMPANION) VivianCompanionHost(
+            vm = vm,
             state = state,
-            background = background,
-            onMenu = { historyOpen = true },
-            onOpenSettings = { vm.navigate(Screen.SETTINGS) },
-            onOpenConversations = { vm.navigate(Screen.CONVERSATIONS) },
-            onNewConversation = { vm.newConversation() },
-            onInputChange = vm::updateInput,
-            onSend = vm::send,
-            onAttachPhoto = { uri, onPrepared -> vm.attachImage(uri, onPrepared) },
-            onStartRecording = { vm.startRecording() },
-            onStopRecording = { sendDispatcher -> vm.stopRecording(sendDispatcher = sendDispatcher) },
-            onCancelRecording = vm::cancelRecording,
-            onClearAttachment = vm::clearAttachment,
-            onStopSpeaking = vm::stopSpeaking,
-            onRetry = vm::retryLast,
-            onDismissError = vm::clearError,
+            onOpenMenu = { historyOpen = true },
+            onSendFromCompanion = vm::sendFromCompanion,
+            scene = background,
         ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { historyOpen = true })
 
         if (animatedDim > 0f) {
