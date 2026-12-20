@@ -63,10 +63,19 @@ class SyntheticUiRunner : Instrumentation() {
 
             started("dock drag, cancel and repeated selection")
             val shell = launch("shell")
-            val from = bounds(requireNode(byDesc("Chat")))
-            val to = bounds(requireNode(byDesc("More")))
-            check(from.centerX() < to.centerX() && from.centerY() == to.centerY()) {
-                "Phone fixture expects the bottom dock."
+            requireNode(byText("Fixture: CHAT"))
+            val chatTab = byTag("vivian-dock-chat")
+            val moreTab = byTag("vivian-dock-more")
+            var from = Rect()
+            var to = Rect()
+            until("visible horizontal track") {
+                val a = find(chatTab)?.let(::bounds) ?: return@until false
+                val b = find(moreTab)?.let(::bounds) ?: return@until false
+                val overlap = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+                if (a.centerX() >= b.centerX() || overlap < minOf(a.height(), b.height()) * .75) return@until false
+                from = a
+                to = b
+                !coveredByIme(a) && !coveredByIme(b)
             }
             drag(from, to, cancel = true)
             requireNode(byText("Fixture: CHAT"))

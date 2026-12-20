@@ -44,6 +44,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -143,7 +144,7 @@ internal fun VivianTouchDock(
         val activeForColor = if (dragged == null) active.ordinal else DockDrag.settle(dragged!!, active.ordinal)
         val label = tabLabels.getOrNull(index) ?: tab.name
         Column(
-            Modifier.size(cellWidth, cellHeight).clip(CircleShape)
+            Modifier.size(cellWidth, cellHeight).clip(CircleShape).testTag("vivian-dock-${tab.name.lowercase()}")
                 .selectable(selected = tab == active, role = Role.Tab, onClick = { navigate(index) })
                 .semantics { contentDescription = label },
             verticalArrangement = Arrangement.Center,
