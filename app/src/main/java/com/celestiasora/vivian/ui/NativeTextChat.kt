@@ -155,6 +155,30 @@ fun NativeTextChat(
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
     onCall: (() -> Unit)? = null,
+) = NativeChatContent(
+    state, onOpenMenu,
+    NativeChatActions(vm::updateInput, vm::sendChat, vm::attachImage,
+        { vm.startRecording(autoSendAtTimeout = false) }, { vm.stopRecording(autoSend = false) },
+        vm::cancelRecording, vm::clearAttachment, vm::retryLast, vm::clearError),
+    modifier, onCall,
+)
+
+internal data class NativeChatActions(
+    val input: (String) -> Unit,
+    val send: () -> String?,
+    val attach: (android.net.Uri, (Boolean) -> Unit) -> Unit,
+    val startRecording: () -> Unit,
+    val stopRecording: () -> Unit,
+    val cancelRecording: () -> Unit,
+    val clearAttachment: () -> Unit,
+    val retry: () -> Unit,
+    val clearError: () -> Unit,
+)
+
+@Composable
+internal fun NativeChatContent(
+    state: AppState, onOpenMenu: () -> Unit, actions: NativeChatActions,
+    modifier: Modifier = Modifier, onCall: (() -> Unit)? = null,
 ) {
     val tones = nativeChatTones(state.themeMode)
     val context = LocalContext.current
@@ -177,7 +201,7 @@ fun NativeTextChat(
         val caption = state.input.trim()
         val photo = state.attachment?.preview
         val origin = bounds.composer
-        val id = vm.sendChat() ?: return
+        val id = actions.send() ?: return
         feedback()
         if (photo != null) {
             if (photos.size >= 8) photos.keys.firstOrNull()?.let { photos.remove(it) }
@@ -188,20 +212,21 @@ fun NativeTextChat(
         listState.requestScrollToItem(0)
     }
     val wasRecording by rememberUpdatedState(state.recording)
-    DisposableEffect(vm) {
-        onDispose { if (wasRecording) vm.cancelRecording() }
+    val currentCancel by rememberUpdatedState(actions.cancelRecording)
+    DisposableEffect(Unit) {
+        onDispose { if (wasRecording) currentCancel() }
     }
 
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             preparing = true
-            vm.attachImage(uri) { preparing = false }
+            actions.attach(uri) { preparing = false }
         }
     }
     val currentCanStartMic by rememberUpdatedState(canUseInput && !preparing)
     val requestMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         micError = !allowed
-        if (allowed && currentCanStartMic) vm.startRecording(autoSendAtTimeout = false)
+        if (allowed && currentCanStartMic) actions.startRecording()
     }
 
     val flightId = flight?.id
@@ -249,7 +274,7 @@ fun NativeTextChat(
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     ChatGlyph(if (state.messages.isEmpty()) Glyph.AudioLines else Glyph.Phone,
-                        uiText("Call Vivian", "α╣éα╕ùα╕úα╕½α╕▓ Vivian", "Vivianπü½Θ¢╗Φ⌐▒", "Vivian∞ùÉΩ▓î ∞áäφÖö", "Φç┤τö╡ Vivian"),
+                        uiText("Call Vivian", "โทรหา Vivian", "Vivianに電話", "Vivian에게 전화", "致电 Vivian"),
                     )
                 }
             }
@@ -286,12 +311,12 @@ fun NativeTextChat(
                 ) {
                     Text(message, Modifier.weight(1f), color = tones.error, style = MaterialTheme.typography.bodySmall)
                     if (state.lastFailedText != null) {
-                        TextButton(onClick = { feedback(); vm.retryLast() }, enabled = !state.sending) {
-                            Text(uiText("Retry", "α╕Ñα╕¡α╕çα╕¡α╕╡α╕üα╕äα╕úα╕▒α╣ëα╕ç", "σåìΦ⌐ªΦíî", "δïñ∞ï£ ∞ï£δÅä", "ΘçìΦ»ò"), color = tones.action)
+                        TextButton(onClick = { feedback(); actions.retry() }, enabled = !state.sending) {
+                            Text(uiText("Retry", "ลองอีกครั้ง", "再試行", "다시 시도", "重试"), color = tones.action)
                         }
                     }
-                    IconButton(onClick = { micError = false; vm.clearError() }) {
-                        ChatGlyph(Glyph.Close, uiText("Dismiss error", "α╕¢α╕┤α╕öα╕éα╣ëα╕¡α╕äα╕ºα╕▓α╕íα╣üα╕êα╣ëα╕çα╣Çα╕òα╕╖α╕¡α╕Ö", "πé¿πâ⌐πâ╝πéÆΘûëπüÿπéï", "∞ÿñδÑÿ δï½Ω╕░", "σà│Θù¡ΘöÖΦ»»"), tint = tones.muted)
+                    IconButton(onClick = { micError = false; actions.clearError() }) {
+                        ChatGlyph(Glyph.Close, uiText("Dismiss error", "ปิดข้อความแจ้งเตือน", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
                     }
                 }
             }
@@ -307,8 +332,8 @@ fun NativeTextChat(
                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
                     )
                     Text(tr("chat.attached"), Modifier.padding(start = 9.dp).weight(1f), color = tones.muted, style = MaterialTheme.typography.bodySmall)
-                    IconButton(onClick = { feedback(); vm.clearAttachment() }, enabled = !preparing) {
-                        ChatGlyph(Glyph.Close, uiText("Remove photo", "α╣Çα╕¡α╕▓α╕úα╕╣α╕¢α╕¡α╕¡α╕ü", "σåÖτ£ƒπéÆσëèΘÖñ", "∞é¼∞ºä ∞á£Ω▒░", "τº╗ΘÖñτàºτëç"), tint = tones.text)
+                    IconButton(onClick = { feedback(); actions.clearAttachment() }, enabled = !preparing) {
+                        ChatGlyph(Glyph.Close, uiText("Remove photo", "เอารูปออก", "写真を削除", "사진 제거", "移除照片"), tint = tones.text)
                     }
                 }
             }
@@ -317,7 +342,7 @@ fun NativeTextChat(
                     when {
                         state.recording -> trFormat("chat.listening", "%02d:%02d".format(state.recordSeconds / 60, state.recordSeconds % 60))
                         state.transcribing -> tr("chat.transcribing")
-                        else -> uiText("Preparing photoΓÇª", "α╕üα╕│α╕Ñα╕▒α╕çα╣Çα╕òα╕úα╕╡α╕óα╕íα╕úα╕╣α╕¢ΓÇª", "σåÖτ£ƒπéÆµ║ûσéÖΣ╕¡ΓÇª", "∞é¼∞ºä ∞ñÇδ╣ä ∞ñæΓÇª", "µ¡úσ£¿σçåσñçτàºτëçΓÇª")
+                        else -> uiText("Preparing photo…", "กำลังเตรียมรูป…", "写真を準備中…", "사진 준비 중…", "正在准备照片…")
                     },
                     Modifier.padding(start = 10.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     color = tones.muted, style = MaterialTheme.typography.bodySmall,
@@ -337,7 +362,7 @@ fun NativeTextChat(
                 }
                 BasicTextField(
                     value = state.input,
-                    onValueChange = vm::updateInput,
+                    onValueChange = actions.input,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp).onFocusChanged { fieldFocused = it.isFocused }
                         .onGloballyPositioned { bounds.composer = it.boundsInRoot() },
                     enabled = !state.loadingMessages && !state.recording && !state.transcribing,
@@ -357,7 +382,7 @@ fun NativeTextChat(
                     },
                 )
                 if (state.recording) {
-                    IconButton(onClick = { feedback(); vm.stopRecording(autoSend = false) }, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = { feedback(); actions.stopRecording() }, modifier = Modifier.size(44.dp)) {
                         ChatGlyph(Glyph.Stop, tr("chat.stop"), tint = tones.error)
                     }
                 } else {
@@ -368,7 +393,7 @@ fun NativeTextChat(
                             feedback()
                             micError = false
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                vm.startRecording(autoSendAtTimeout = false)
+                                actions.startRecording()
                             } else requestMic.launch(Manifest.permission.RECORD_AUDIO)
                         },
                     ) { ChatGlyph(Glyph.Mic, tr("chat.mic"), tint = if (canUseInput && !preparing) tones.text else tones.muted) }
@@ -421,8 +446,8 @@ private fun ChatGreeting(modifier: Modifier, tones: ChatTones, motion: Boolean) 
         UiLang.ZH -> Locale.SIMPLIFIED_CHINESE
     }
     val day = LocalDate.now().dayOfWeek.getDisplayName(TextStyle.FULL, locale)
-    val greeting = uiText("Happy $day", "α╕¬α╕╕α╕éα╕¬α╕▒α╕Öα╕òα╣î$day", "$dayπÇüπéäπüúπü╗πâ╝", "${day}∞¥┤δäñ∞Üö!", "${day}σÑ╜σæÇ")
-    val prompt = uiText("What's on your mind?", "α╕ºα╕▒α╕Öα╕Öα╕╡α╣ëα╕íα╕╡α╕¡α╕░α╣äα╕úα╕¡α╕óα╕╣α╣êα╣âα╕Öα╣âα╕ê?", "Σ╗èµùÑπü»πü⌐πéôπü¬µ░ùσêå∩╝ƒ", "∞ÿñδèÿ∞¥Ç δ¼┤∞è¿ ∞â¥Ω░ü ∞ñæ∞¥┤∞ùÉ∞Üö?", "Σ╗èσñ⌐σ£¿µâ│Σ╗ÇΣ╣ê∩╝ƒ")
+    val greeting = uiText("Happy $day", "สุขสันต์$day", "$day、やっほー", "${day}이네요!", "${day}好呀")
+    val prompt = uiText("What's on your mind?", "วันนี้มีอะไรอยู่ในใจ?", "今日はどんな気分？", "오늘은 무슨 생각 중이에요?", "今天在想什么？")
     Column(modifier.padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val first = remember { Animatable(if (motion) 0f else 1f) }
