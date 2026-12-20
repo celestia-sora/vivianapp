@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.celestiasora.vivian.data.CloudModelPack
+import com.celestiasora.vivian.data.LocalAvatarPackPrefix
 import com.celestiasora.vivian.ui.theme.Accent
 import com.celestiasora.vivian.ui.theme.DangerInk
 import com.celestiasora.vivian.ui.theme.Ink
@@ -111,6 +112,7 @@ fun CharacterScreen(
     onDeleteDeviceModel: (String) -> Unit,
     onDeleteCloudModel: (String) -> Unit,
     onUploadZip: (Uri) -> Unit,
+    onImportLocal3D: (Uri) -> Unit,
     onSetTextureQuality: (String) -> Unit,
     onToggleExpression: (String) -> Unit,
     onReloadModel: () -> Unit,
@@ -120,6 +122,12 @@ fun CharacterScreen(
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onUploadZip)
     }
+
+    val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(onImportLocal3D)
+    }
+    val active3D = state.activeNativeAvatar3D()
+    val localAvatars = state.syncedModelPacks.values.filter { it.packId.startsWith(LocalAvatarPackPrefix) }
 
     Column(Modifier.fillMaxSize()) {
         PanelHeader(
@@ -136,6 +144,28 @@ fun CharacterScreen(
             contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 13.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (active3D != null) item(key = "3d-preview") {
+                Box(Modifier.fillMaxWidth().height(266.dp).clip(RoundedCornerShape(20.dp))
+                    .background(Color(0x33B7A3F0))) {
+                    NativeAvatar3D(active3D, Modifier.fillMaxSize(), state.activeExpressions,
+                        state.ttsAmplitude, state.stageResetKey, studio = true)
+                }
+            }
+            item(key = "local-3d") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { localPicker.launch(arrayOf("*/*")) },
+                        enabled = !state.uploadingModel && state.syncingModelId == null) {
+                        Text(localCompanion("Import 3D model (VRM / FBX)", "นำเข้าโมเดล 3D (VRM / FBX)",
+                            "3Dモデルを読み込む (VRM / FBX)", "3D 모델 가져오기 (VRM / FBX)", "导入 3D 模型 (VRM / FBX)"))
+                    }
+                    localAvatars.forEach { item ->
+                        val id = "${item.packId}:${item.manifestPath}"
+                        TextButton(onClick = { onSelectModel(id) }, enabled = state.activeModelId != id) {
+                            Text(item.name)
+                        }
+                    }
+                }
+            }
             item(key = "tabs") {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     listOf(

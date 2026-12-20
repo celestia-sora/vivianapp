@@ -173,6 +173,7 @@ fun MainShell(
             onOpenMenu = { historyOpen = true },
             onSendFromCompanion = vm::sendFromCompanion,
             scene = background,
+            onOpenCharacter = { vm.navigate(Screen.CHARACTER) },
         ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { historyOpen = true })
 
         else if (state.screen == Screen.MENU) VivianWebMore(
@@ -276,6 +277,7 @@ fun MainShell(
                         onDeleteDeviceModel = vm::deleteModelFromDevice,
                         onDeleteCloudModel = vm::deleteModelFromCloud,
                         onUploadZip = vm::uploadModelZip,
+                        onImportLocal3D = vm::importLocalAvatar3D,
                         onSetTextureQuality = vm::setTextureQuality,
                         onToggleExpression = vm::toggleExpression,
                         onReloadModel = vm::reloadModel,

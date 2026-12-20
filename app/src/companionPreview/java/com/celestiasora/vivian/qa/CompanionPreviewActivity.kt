@@ -1,6 +1,5 @@
 package com.celestiasora.vivian.qa
 
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,11 +13,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
-import com.celestiasora.vivian.R
 import com.celestiasora.vivian.data.Attachment
 import com.celestiasora.vivian.data.Screen
 import com.celestiasora.vivian.data.ThemeMode
@@ -36,7 +33,7 @@ class CompanionPreviewActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val scope = rememberCoroutineScope()
-            val still = remember { BitmapFactory.decodeResource(resources, R.drawable.vivian_chat_avatar)?.asImageBitmap() }
+            val model = remember { NativeAvatarModel("qa-fixture", "fixture.vrm", listOf("fixture.vrm"), fixture = true) }
             var menu by remember { mutableStateOf(false) }
             var state by remember {
                 mutableStateOf(AppState(booting = false, baseUrl = "", authUrl = "", screen = Screen.COMPANION,
@@ -52,7 +49,8 @@ class CompanionPreviewActivity : ComponentActivity() {
                         VivianDockFrame(state.screen, state.themeMode, { state = state.copy(screen = it) }) {
                             if (state.screen == Screen.COMPANION) {
                                 CompanionNativeHost(
-                                    state = state, scene = null, modelStill = still, onOpenMenu = { menu = true },
+                                    state = state, scene = null, onOpenMenu = { menu = true },
+                                    modelLayer = { slot -> NativeAvatar3D(model, slot) },
                                     actions = CompanionActions(
                                         current = { state }, input = { state = state.copy(input = it) },
                                         send = { state = state.copy(errorBanner = warning) },

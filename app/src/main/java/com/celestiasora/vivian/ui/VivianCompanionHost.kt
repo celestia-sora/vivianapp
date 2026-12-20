@@ -44,7 +44,9 @@ fun VivianCompanionHost(
     modelStill: ImageBitmap? = null,
     modifier: Modifier = Modifier,
     onCall: (() -> Unit)? = null,
+    onOpenCharacter: (() -> Unit)? = null,
 ) {
+    val active3D = state.activeNativeAvatar3D()
     val manifest = remember(state.activeModelId, state.syncedModelPacks) {
         state.activeModelId?.let { id ->
             val pack = id.substringBefore(':')
@@ -53,8 +55,14 @@ fun VivianCompanionHost(
             else StageHost.stageUrl(pack, path)
         }
     }
-    val layer: (@Composable (Modifier) -> Unit)? = if (manifest == null) null else { slot ->
-        Live2dStage(manifest, state.activeExpressions, state.stageResetKey, state.ttsAmplitude, slot)
+    val layer: (@Composable (Modifier) -> Unit)? = when {
+        active3D != null -> { slot ->
+            NativeAvatar3D(active3D, slot, state.activeExpressions, state.ttsAmplitude, state.stageResetKey, onOpenCharacter = onOpenCharacter)
+        }
+        manifest?.endsWith(".model3.json", true) == true -> { slot ->
+            Live2dStage(manifest, state.activeExpressions, state.stageResetKey, state.ttsAmplitude, slot)
+        }
+        else -> null
     }
     CompanionNativeHost(
         state = state,

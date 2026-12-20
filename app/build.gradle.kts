@@ -38,6 +38,7 @@ android {
     } else if (runPreview) {
         sourceSets.getByName("debug").apply {
             kotlin.directories.add("src/companionPreview/java")
+            assets.directories.add("src/companionPreview/assets")
             manifest.srcFile("src/companionPreview/AndroidManifest.xml")
         }
     }

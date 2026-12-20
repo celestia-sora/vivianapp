@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
@@ -43,84 +45,107 @@ class Live2dStore(context: Context) {
     fun packDir(packId: String): File = File(packagesDir, sanitize(packId))
 
     @Throws(Exception::class)
-    fun extract(packId: String, name: String, zip: File): LocalModelPack {
+    fun extract(packId: String, name: String, zip: File, preferredEntry: String? = null): LocalModelPack {
+        require(packId == sanitize(packId) && packId != "." && packId != ".." && packId.isNotBlank())
+        packagesDir.mkdirs()
         val target = packDir(packId)
-        target.deleteRecursively()
-        target.mkdirs()
-        var manifestFile: File? = null
+        val temp = File(packagesDir, ".import-${UUID.randomUUID()}").apply { mkdir() }
+        val previous = File(packagesDir, ".backup-${UUID.randomUUID()}")
         val files = mutableListOf<String>()
-        val entryBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        ZipInputStream(zip.inputStream().buffered()).use { stream ->
-            while (true) {
-                val entry: ZipEntry = stream.nextEntry ?: break
-                if (entry.isDirectory) {
-                    stream.closeEntry()
-                    continue
-                }
-                val out = entryToFile(target, entry.name) ?: break
-                out.parentFile?.mkdirs()
-                out.outputStream().use { sink ->
-                    while (true) {
-                        val read = stream.read(entryBuffer)
-                        if (read == -1) break
-                        sink.write(entryBuffer, 0, read)
+        var expanded = 0L
+        var entries = 0
+        try {
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            ZipInputStream(zip.inputStream().buffered()).use { stream ->
+                while (true) {
+                    val entry = stream.nextEntry ?: break
+                    require(++entries <= 8192) { "Too many files in model pack" }
+                    val out = entryToFile(temp, entry.name) ?: error("Invalid model file path")
+                    if (!entry.isDirectory) {
+                        val relative = out.toRelativeString(temp).replace('\\', '/')
+                        require(!out.exists()) { "Duplicate model file" }
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { sink ->
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read == -1) break
+                                expanded += read
+                                require(expanded <= MaxAvatarBytes) { "Model pack is too large when expanded" }
+                                sink.write(buffer, 0, read)
+                            }
+                        }
+                        files.add(relative)
                     }
+                    stream.closeEntry()
                 }
-                files.add(entry.name)
-                if (manifestFile == null && entry.name.endsWith(".model3.json", ignoreCase = true)) {
-                    manifestFile = out
-                }
-                stream.closeEntry()
             }
+            val entry = preferredEntry?.takeIf { it in files && avatarManifest(it) }
+                ?: files.firstOrNull { avatarManifest(it) } ?: error("No supported model (Live2D, VRM, FBX)")
+            val local = modelPack(packId, entry, name, files, File(temp, entry))
+            if (target.exists() && !target.renameTo(previous)) error("Could not keep the old model")
+            if (!temp.renameTo(target)) error("Could not install this model")
+            try {
+                saveIndexEntry(local)
+            } catch (error: Exception) {
+                target.deleteRecursively()
+                throw error
+            }
+            previous.deleteRecursively()
+            return local
+        } finally {
+            temp.deleteRecursively()
+            if (previous.exists() && !target.exists()) previous.renameTo(target)
         }
-        val manifest = manifestFile
-            ?: throw Exception("No .model3.json found in this pack")
-        val info = parseModel3(manifest)
-        val expressionNames = info.first.ifEmpty {
-            expressionNamesFromFiles(files)
+    }
+
+    fun importAvatar3D(displayName: String, input: InputStream): LocalModelPack {
+        val extension = displayName.substringAfterLast('.').lowercase()
+        require(extension in setOf("vrm", "fbx")) { "Choose a VRM or FBX model" }
+        val id = "$LocalAvatarPackPrefix${UUID.randomUUID()}"
+        val path = "model.$extension"
+        val target = packDir(id).apply { mkdirs() }
+        try {
+            File(target, path).outputStream().use { out ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    total += read
+                    require(total <= MaxAvatarBytes) { "Model file is too large" }
+                    out.write(buffer, 0, read)
+                }
+                require(total > 0) { "Model file is empty" }
+            }
+            return modelPack(id, path, displayName.substringBeforeLast('.').take(120), listOf(path), File(target,path))
+                .also(::saveIndexEntry)
+        } catch (error: Exception) {
+            target.deleteRecursively()
+            throw error
         }
-        val manifestPath = manifest.toRelativeString(target).replace('\\', '/')
-        val local = LocalModelPack(
-            packId = packId,
-            manifestPath = manifestPath,
-            name = name.ifBlank { manifest.name.removeSuffix(".model3.json") },
-            expressions = expressionNames,
-            motionGroups = info.second,
-            media = files.map { it.replace('\\', '/') },
-        )
-        saveIndexEntry(local)
-        zip.delete()
-        return local
+    }
+
+    private fun modelPack(packId: String, entry: String, name: String, files: List<String>, manifest: File): LocalModelPack {
+        val info = if (entry.endsWith(".model3.json", true)) parseModel3(manifest) else emptyList<String>() to emptyList()
+        if (entry.endsWith(".vrm", true)) {
+            val signature = ByteArray(4)
+            require(manifest.length() >= 20 && manifest.inputStream().use { it.read(signature) } == 4 &&
+                signature.contentEquals(byteArrayOf(0x67, 0x6c, 0x54, 0x46))) { "Invalid VRM model" }
+        }
+        val expressions = if (entry.endsWith(".model3.json", true)) info.first.ifEmpty { expressionNamesFromFiles(files) } else emptyList()
+        return LocalModelPack(packId, entry, name.ifBlank { manifest.name.substringBeforeLast('.') }, expressions, info.second, files)
     }
 
     // rebuilds index entry for packs extracted by older builds
     fun reindex(packId: String): LocalModelPack? {
         val root = packDir(packId)
-        var manifest: File? = null
-        root.walkTopDown().forEach { file ->
-            if (manifest != null) return@forEach
-            if (file.isFile && file.name.endsWith(".model3.json", ignoreCase = true)) manifest = file
-        }
-        val manifestFile = manifest ?: return null
-        val info = try {
-            parseModel3(manifestFile)
-        } catch (_: Exception) {
-            return null
-        }
-        val rootFiles = live2dFiles(root)
-        val expressionNames = info.first.ifEmpty {
-            expressionNamesFromFiles(rootFiles.map { it.replace('\\', '/') })
-        }
-        val local = LocalModelPack(
-            packId = packId,
-            manifestPath = manifestFile.toRelativeString(root).replace('\\', '/'),
-            name = manifestFile.name.removeSuffix(".model3.json"),
-            expressions = expressionNames,
-            motionGroups = info.second,
-            media = rootFiles,
-        )
-        saveIndexEntry(local)
-        return local
+        val files = live2dFiles(root)
+        val previous = syncedPacks()[packId]
+        val manifest = previous?.manifestPath?.takeIf { it in files && avatarManifest(it) }
+            ?: files.firstOrNull(::avatarManifest) ?: return null
+        return runCatching {
+            modelPack(packId, manifest, previous?.name.orEmpty(), files, File(root, manifest)).also(::saveIndexEntry)
+        }.getOrNull()
     }
 
     // fallback for packs that omit FileReferences.Expressions
@@ -143,27 +168,25 @@ class Live2dStore(context: Context) {
         ZipInputStream(zip.inputStream().buffered()).use { stream ->
             while (true) {
                 val entry: ZipEntry = stream.nextEntry ?: break
-                if (!entry.isDirectory && entry.name.endsWith(".model3.json", ignoreCase = true)) {
-                    val bytes = StringBuilder()
-                    while (true) {
-                        val read = stream.read(buffer)
-                        if (read == -1) break
-                        bytes.append(String(buffer, 0, read, Charsets.UTF_8))
-                        if (bytes.length > MAX_MANIFEST_CHARS) break
+                if (!entry.isDirectory && avatarManifest(entry.name)) {
+                    val path = entry.name.replace('\\', '/')
+                    require(entryToFile(packagesDir,path) != null) { "Invalid model file path" }
+                    if (path.endsWith(".model3.json", true)) {
+                        val bytes = java.io.ByteArrayOutputStream()
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read == -1) break
+                            require(bytes.size() + read <= MAX_MANIFEST_CHARS) { "Model manifest is too large" }
+                            bytes.write(buffer, 0, read)
+                        }
+                        validateModel3Json(bytes.toString("UTF-8"))
                     }
-                    validateModel3Json(bytes.toString())
-                    val path = entry.name.replace('\\', '/').trimStart('/')
-                    manifests.add(
-                        CloudModelManifest(
-                            path = path,
-                            name = path.substringAfterLast('/').removeSuffix(".model3.json"),
-                        )
-                    )
+                    manifests.add(CloudModelManifest(path, path.substringAfterLast('/').removeSuffix(".model3.json").substringBeforeLast('.')))
                 }
                 stream.closeEntry()
             }
         }
-        if (manifests.isEmpty()) throw Exception("No .model3.json found in this pack")
+        if (manifests.isEmpty()) throw Exception("No supported model (Live2D, VRM, FBX)")
         val folder = manifests.first().path.substringBeforeLast('/')
         if (folder.isNotBlank()) {
             val packName = folder.substringAfterLast('/')
@@ -231,9 +254,9 @@ class Live2dStore(context: Context) {
 
     @Throws(Exception::class)
     private fun entryToFile(target: File, rawName: String): File? {
-        val name = rawName.replace('\\', '/').trimStart('/')
-        // zip-slip guard
-        if (name.isBlank() || name.contains("..")) return null
+        val name = rawName.replace('\\', '/').trimEnd('/')
+        val segments = name.split('/')
+        if (segments.any { it.isBlank() || it == "." || it == ".." || ':' in it || '\u0000' in it }) return null
         return File(target, name)
     }
 
@@ -262,7 +285,13 @@ class Live2dStore(context: Context) {
         list.add(packJson)
         val array = JSONArray()
         list.forEach { array.put(it) }
-        indexFile.writeText(JSONObject().put("packs", array).toString())
+        val temporary = File(root, "index-${UUID.randomUUID()}.json")
+        try {
+            temporary.writeText(JSONObject().put("packs", array).toString())
+            check(temporary.renameTo(indexFile)) { "Could not save model index" }
+        } finally {
+            temporary.delete()
+        }
     }
 
     private fun JSONObject.optStringArraySafe(key: String): List<String> {
@@ -283,3 +312,7 @@ class Live2dStore(context: Context) {
             packId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
     }
 }
+
+internal const val LocalAvatarPackPrefix = "local3d-"
+private const val MaxAvatarBytes = 0x20000000L
+internal fun avatarManifest(path: String): Boolean = listOf(".model3.json", ".vrm", ".fbx").any { path.endsWith(it, true) }

@@ -3,6 +3,7 @@ package com.celestiasora.vivian.ui
 import android.app.Application
 import android.os.Trace
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
@@ -17,6 +18,7 @@ import com.celestiasora.vivian.data.CompanionSnapshot
 import com.celestiasora.vivian.data.ConversationSummary
 import com.celestiasora.vivian.data.CloudModelPack
 import com.celestiasora.vivian.data.Live2dStore
+import com.celestiasora.vivian.data.LocalAvatarPackPrefix
 import com.celestiasora.vivian.data.LocalModelPack
 import com.celestiasora.vivian.data.MemoryItem
 import com.celestiasora.vivian.data.SceneItem
@@ -1161,7 +1163,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 val repaired = withContext(Dispatchers.IO) {
                     val synced = live2d.syncedPacks()
                     synced.forEach { (packId, pack) ->
-                        if (pack.expressions.isEmpty() && pack.motionGroups.isEmpty()) {
+                        if (pack.manifestPath.endsWith(".model3.json", true) && pack.expressions.isEmpty() && pack.motionGroups.isEmpty()) {
                             live2d.reindex(packId)
                         }
                     }
@@ -1243,6 +1245,31 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun importLocalAvatar3D(uri: Uri) {
+        if (_state.value.uploadingModel || _state.value.syncingModelId != null) return
+        _state.update { it.copy(uploadingModel = true) }
+        viewModelScope.launch {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                val pack = withContext(Dispatchers.IO) {
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                        ?: uri.lastPathSegment ?: "model"
+                    resolver.openInputStream(uri)?.use { live2d.importAvatar3D(name, it) }
+                        ?: error("Couldn't open the model")
+                }
+                val modelId = "${pack.packId}:${pack.manifestPath}"
+                settings.activeModelId = modelId
+                val synced = withContext(Dispatchers.IO) { live2d.syncedPacks() }
+                _state.update { it.copy(activeModelId = modelId, syncedModelPacks = synced, toast = tr("toast.modelSelected")) }
+            } catch (error: Exception) {
+                _state.update { it.copy(toast = readable(error)) }
+            } finally {
+                _state.update { it.copy(uploadingModel = false) }
+            }
+        }
+    }
+
     fun syncModel(packId: String) {
         if (_state.value.syncingModelId != null) return
         val pack = _state.value.models.find { it.id == packId } ?: return
@@ -1275,7 +1302,8 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.activeModelId == modelId) return
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { api.setModelPreference(modelId) }
+                if (!modelId.startsWith(LocalAvatarPackPrefix)) withContext(Dispatchers.IO) { api.setModelPreference(modelId) }
+                else if (modelId.substringBefore(':') !in _state.value.syncedModelPacks) return@launch
                 settings.activeModelId = modelId
                 _state.update { it.copy(activeModelId = modelId, toast = tr("toast.modelSelected")) }
             } catch (error: Exception) {
@@ -1287,9 +1315,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun unloadModel() {
-        if (_state.value.activeModelId == null) return
+        val active = _state.value.activeModelId ?: return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { api.setModelPreference("") } }
+            if (!active.startsWith(LocalAvatarPackPrefix)) withContext(Dispatchers.IO) { runCatching { api.setModelPreference("") } }
             settings.activeModelId = null
             _state.update { it.copy(activeModelId = null, toast = tr("toast.modelUnloaded")) }
         }
@@ -1301,7 +1329,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { live2d.delete(packId) }
             val activeRemoved = _state.value.activeModelId?.startsWith("$packId:") == true
             if (activeRemoved) {
-                withContext(Dispatchers.IO) { runCatching { api.setModelPreference("") } }
+                if (!packId.startsWith(LocalAvatarPackPrefix)) withContext(Dispatchers.IO) { runCatching { api.setModelPreference("") } }
                 settings.activeModelId = null
             }
             _state.update {
@@ -1354,7 +1382,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { it.copy(modelSyncProgress = percent) }
                 }
             }
-            return withContext(Dispatchers.IO) { live2d.extract(packId, name, zip) }
+            return withContext(Dispatchers.IO) { live2d.extract(packId, name, zip, preferredEntry = manifestPath) }
         } finally {
             zip.delete()
         }
@@ -1364,6 +1392,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.token == null || _state.value.syncingModelId != null) return
         val modelId = settings.activeModelId ?: return
         val packId = modelId.substringBefore(':')
+        if (packId.startsWith(LocalAvatarPackPrefix)) return
         val dir = live2d.packDir(packId)
         if (dir.isDirectory && !dir.listFiles().isNullOrEmpty()) return
         try {
