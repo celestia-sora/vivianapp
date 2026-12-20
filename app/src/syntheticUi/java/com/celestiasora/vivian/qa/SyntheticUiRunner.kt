@@ -63,6 +63,7 @@ class SyntheticUiRunner : Instrumentation() {
 
             started("dock drag, cancel and repeated selection")
             val shell = launch("shell")
+            checkpoint("waiting for Chat fixture")
             requireNode(byText("Fixture: CHAT"))
             val chatTab = byTag("vivian-dock-chat")
             val moreTab = byTag("vivian-dock-more")
@@ -77,10 +78,14 @@ class SyntheticUiRunner : Instrumentation() {
                 to = b
                 !coveredByIme(a) && !coveredByIme(b)
             }
+            checkpoint("cancel horizontal drag")
             drag(from, to, cancel = true)
+            checkpoint("waiting for Chat fixture")
             requireNode(byText("Fixture: CHAT"))
             check(shell.nav.get() == 0)
+            checkpoint("commit horizontal drag")
             drag(from, to, cancel = false)
+            checkpoint("verify More tab content")
             requireNode(byText("Hold to pin"))
             check(shell.nav.get() == 1)
             click(byDesc("More"))
@@ -177,6 +182,7 @@ class SyntheticUiRunner : Instrumentation() {
             checkpoint("dismiss Instructions IME and return to More")
             dismissFixtureIme(shell)
             click(byDesc("Back"))
+            checkpoint("verify More tab content")
             requireNode(byText("Hold to pin"))
             passed()
 
@@ -246,7 +252,7 @@ class SyntheticUiRunner : Instrumentation() {
     }
     private fun launch(surface: String): SyntheticUiHost {
         val value = startActivitySync(Intent(targetContext, SyntheticUiHost::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("surface", surface).putExtra("allowQaPhone", allowWired)) as SyntheticUiHost
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("surface", surface).putExtra("allowQaPhone", allowWired)) as SyntheticUiHost
         host = value
         return value
     }
