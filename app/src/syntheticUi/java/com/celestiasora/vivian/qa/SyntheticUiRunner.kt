@@ -103,10 +103,14 @@ class SyntheticUiRunner : Instrumentation() {
             checkpoint("focus Search and type a no-match query")
             setText(search, "nothing-matches-qa")
             requireNode(byText("No matching features"))
-            checkpoint("clear query and verify restored Plugins")
-            click(byDesc("Clear search"))
+            checkpoint("tap the Clear search control")
+            val clearTag = byTag("vivian-more-clear")
+            click { n -> clearTag(n) || n.contentDescription?.toString() == "Clear search" }
+            checkpoint("confirm query cleared by the first tap")
+            until("clear query removed the Clear button") { find(clearTag) == null && find(byDesc("Clear search")) == null }
+            checkpoint("dismiss IME before checking the full restored grid")
+            dismissFixtureIme(shell)
             requireNode(byText("Plugins"))
-            check(find(byDesc("Clear search")) == null) { "Clear button remained after resetting Search." }
             checkpoint("dismiss Search IME, then leave to Companion")
             dismissFixtureIme(shell)
             click(byDesc("Companion"))

@@ -175,7 +175,7 @@ internal fun VivianWebMore(
                 })
             Box(Modifier.size(44.dp).then(if (query.isBlank()) Modifier else Modifier.clip(CircleShape)
                 .clickable(role = Role.Button) { haptic(H.Light); query = ""; focusRequester.requestFocus() }
-                .semantics { contentDescription = clear }), contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = clear }.testTag("vivian-more-clear")), contentAlignment = Alignment.Center) {
                 if (query.isNotBlank()) WebIcon(WebGlyph.Close, palette.fg)
             }
         }
