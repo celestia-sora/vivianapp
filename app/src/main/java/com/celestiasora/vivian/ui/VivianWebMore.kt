@@ -116,44 +116,47 @@ internal fun VivianWebMore(
                 trailing = { WebRoundControl(WebGlyph.Settings, tr("title.settings"), palette) { onNavigate(Screen.SETTINGS) } },
                 quiet = true)
         }
-        LazyVerticalGrid(columns = GridCells.Adaptive(152.dp), modifier = Modifier.weight(1f).widthIn(max = 800.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(17.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-            if (cards.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(noResults, Modifier.fillMaxWidth().padding(vertical = 14.dp), style = webType(15, palette.muted),
-                    textAlign = TextAlign.Center)
-            }
-            items(cards, key = { it.id }) { card ->
-                val canPin = card.id != "plugins"
-                val pinnedCard = canPin && card.id in pinned
-                val shape = RoundedCornerShape(23.dp)
-                Column(Modifier.animateItem(placementSpec = spring()).heightIn(min = 102.dp)
-                    .shadow(if (palette.dark) 0.dp else 2.dp, shape).clip(shape).background(palette.surface)
-                    .border(1.dp, if (pinnedCard) palette.accent else palette.border, shape)
-                    .onPreviewKeyEvent { event ->
-                        if (canPin && event.type == KeyEventType.KeyDown && event.key == Key.P &&
-                            !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
-                            if (event.nativeKeyEvent.repeatCount == 0) togglePin(card.id)
-                            true
-                        } else false
-                    }
-                    .combinedClickable(role = Role.Button, onClick = { activate(card.id) },
-                        onLongClick = if (canPin) ({ togglePin(card.id) }) else null,
-                        onLongClickLabel = if (!canPin) null else if (pinnedCard) unpin else pin,
-                        hapticFeedbackEnabled = false)
-                    .semantics { if (pinnedCard) stateDescription = marked }
-                    .testTag("vivian-more-${card.id}").padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-                    Text(card.text, style = webType(16, palette.fg, FontWeight.Medium), maxLines = 2)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.size(34.dp).background(if (card.id == "plugins") Color(0xFFC9F1E4) else palette.highlight,
-                            RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
-                            WebIcon(icons.getValue(card.id), if (card.id == "plugins") Color(0xFF156E55) else palette.accent,
-                                Modifier.size(20.dp))
+        Box(Modifier.weight(1f).widthIn(max = 800.dp).fillMaxWidth()) {
+            LazyVerticalGrid(columns = GridCells.Adaptive(152.dp), modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(17.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+
+                items(cards, key = { it.id }) { card ->
+                    val canPin = card.id != "plugins"
+                    val pinnedCard = canPin && card.id in pinned
+                    val shape = RoundedCornerShape(23.dp)
+                    Column(Modifier.animateItem(placementSpec = spring()).heightIn(min = 102.dp)
+                        .shadow(if (palette.dark) 0.dp else 2.dp, shape).clip(shape).background(palette.surface)
+                        .border(1.dp, if (pinnedCard) palette.accent else palette.border, shape)
+                        .onPreviewKeyEvent { event ->
+                            if (canPin && event.type == KeyEventType.KeyDown && event.key == Key.P &&
+                                !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+                                if (event.nativeKeyEvent.repeatCount == 0) togglePin(card.id)
+                                true
+                            } else false
                         }
-                        if (pinnedCard) WebIcon(WebGlyph.Pin, palette.accent, Modifier.size(14.dp))
+                        .combinedClickable(role = Role.Button, onClick = { activate(card.id) },
+                            onLongClick = if (canPin) ({ togglePin(card.id) }) else null,
+                            onLongClickLabel = if (!canPin) null else if (pinnedCard) unpin else pin,
+                            hapticFeedbackEnabled = false)
+                        .semantics { if (pinnedCard) stateDescription = marked }
+                        .testTag("vivian-more-${card.id}").padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+                        Text(card.text, style = webType(16, palette.fg, FontWeight.Medium), maxLines = 2)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                            Box(Modifier.size(34.dp).background(if (card.id == "plugins") Color(0xFFC9F1E4) else palette.highlight,
+                                RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                                WebIcon(icons.getValue(card.id), if (card.id == "plugins") Color(0xFF156E55) else palette.accent,
+                                    Modifier.size(20.dp))
+                            }
+                            if (pinnedCard) WebIcon(WebGlyph.Pin, palette.accent, Modifier.size(14.dp))
+                        }
                     }
                 }
+            }
+            if (cards.isEmpty()) {
+                Text(noResults, Modifier.fillMaxWidth().padding(top = 34.dp, bottom = 14.dp)
+                    .testTag("vivian-more-empty"), style = webType(15, palette.muted), textAlign = TextAlign.Center)
             }
         }
         val pill = Modifier.widthIn(max = 800.dp).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 5.dp, bottom = 4.dp)

@@ -106,6 +106,7 @@ class SyntheticUiRunner : Instrumentation() {
             check(find(byDesc("Clear search")) == null) { "Search not initially empty." }
             checkpoint("focus Search and type a no-match query")
             setText(search, "nothing-matches-qa")
+            checkpoint("verify no-match feedback after accepted text")
             requireNode(byText("No matching features"))
             checkpoint("tap the Clear search control")
             val clearTag = byTag("vivian-more-clear")
@@ -152,9 +153,8 @@ class SyntheticUiRunner : Instrumentation() {
                     node = find(checkUpdate)
                 }
             }
-            val button = requireNotNull(node) { "Check for updates unreachable by scrolling." }
-            val where = bounds(button)
-            tap(where)
+            requireNotNull(node) { "Check for updates unreachable by scrolling." }
+            click(checkUpdate)
             until("first check") { shell.checks.get() == 1 }
             checkpoint("observe busy feedback and verify duplicate tap is ignored")
             requireNode(byText("Checking GitHub…"))
