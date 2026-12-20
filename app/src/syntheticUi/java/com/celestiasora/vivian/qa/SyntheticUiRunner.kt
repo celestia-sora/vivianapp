@@ -107,8 +107,13 @@ class SyntheticUiRunner : Instrumentation() {
             checkpoint("focus Search and type a no-match query")
             setText(search, "nothing-matches-qa")
             checkpoint("verify no-match feedback after accepted text")
-            requireNode(byText("No matching features"))
-            checkpoint("tap the Clear search control")
+            // Verify the results once the fixture window is back from the keyboard's accessibility window.
+            dismissFixtureIme(shell)
+            val emptyState = byTag("vivian-more-empty")
+            requireNode { n -> emptyState(n) && byText("No matching features")(n) }
+            check(find(byText("Plugins")) == null) { "Nonmatching cards still visible." }
+            checkpoint("refocus Search and tap the Clear control")
+            click(search)
             val clearTag = byTag("vivian-more-clear")
             click { n -> clearTag(n) || n.contentDescription?.toString() == "Clear search" }
             checkpoint("confirm query cleared by the first tap")
