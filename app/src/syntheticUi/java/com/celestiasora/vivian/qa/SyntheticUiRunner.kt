@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -26,6 +27,7 @@ class SyntheticUiRunner : Instrumentation() {
     }
 
     override fun onStart() {
+        started("target guard")
         var result = Activity.RESULT_CANCELED
         val summary = Bundle()
         try {
@@ -37,7 +39,7 @@ class SyntheticUiRunner : Instrumentation() {
             automation.serviceInfo = automation.serviceInfo.apply {
                 flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             }
-            stage = "signed-out gateway"
+            started("signed-out gateway")
             val gateway = launch("gateway")
             requireNode(byText("Sign in to Vivian"))
             // The production primary action would open Google. The fixture intercepts it locally.
@@ -53,7 +55,7 @@ class SyntheticUiRunner : Instrumentation() {
             runOnMainSync { gateway.finish() }
             passed()
 
-            stage = "dock drag, cancel and repeated selection"
+            started("dock drag, cancel and repeated selection")
             val shell = launch("shell")
             val from = bounds(requireNode(byDesc("Chat")))
             val to = bounds(requireNode(byDesc("More")))
@@ -70,7 +72,7 @@ class SyntheticUiRunner : Instrumentation() {
             check(shell.nav.get() == 1)
             passed()
 
-            stage = "More search empty, type, clear and re-enter"
+            started("More search empty, type, clear and re-enter")
             val search = byTag("vivian-more-search")
             requireNode(byText("Plugins"))
             check(find(byDesc("Clear search")) == null) { "Search not initially empty." }
@@ -88,7 +90,7 @@ class SyntheticUiRunner : Instrumentation() {
             check(find(byDesc("Clear search")) == null)
             passed()
 
-            stage = "More to Settings, theme and back"
+            started("More to Settings, theme and back")
             requireNode(byText("Plugins"))
             click(byDesc("Settings"))
             requireNode(byText("Appearance"))
@@ -98,7 +100,7 @@ class SyntheticUiRunner : Instrumentation() {
             requireNode(byText("Reply language"))
             passed()
 
-            stage = "Settings check busy, repeated tap, completion and reactivation"
+            started("Settings check busy, repeated tap, completion and reactivation")
             val checkUpdate = { n: AccessibilityNodeInfo ->
                 n.viewIdResourceName == "vivian-check-updates" ||
                     n.viewIdResourceName?.endsWith("/vivian-check-updates") == true
@@ -130,7 +132,7 @@ class SyntheticUiRunner : Instrumentation() {
             runOnMainSync { shell.checking = false }
             passed()
 
-            stage = "Settings blank instructions measure, type and clear"
+            started("Settings blank instructions measure, type and clear")
             val field = { n: AccessibilityNodeInfo -> n.isEditable }
             until("instructions field reachable") {
                 if (find(field) != null) true else {
@@ -149,7 +151,7 @@ class SyntheticUiRunner : Instrumentation() {
             passed()
 
             runOnMainSync { shell.finish() }
-            stage = "focused Chat one-tap send, settled outgoing bubble and retry"
+            started("focused Chat one-tap send, settled outgoing bubble and retry")
             val chat = launch("chat")
             val composer = { n: AccessibilityNodeInfo -> n.isEditable }
             setText(composer, "QA bubble")
@@ -181,9 +183,24 @@ class SyntheticUiRunner : Instrumentation() {
         }
     }
 
+    private fun started(name: String) {
+        stage = name
+        publish("START", statusCode = 1)
+    }
     private fun passed() {
         count++
-        sendStatus(0, Bundle().apply { putString("case", stage); putInt("passed", count) })
+        publish("PASS", statusCode = 0)
+    }
+    private fun publish(phase: String, statusCode: Int) {
+        // A stage marker is immediately available even if the Compose host process crashes.
+        // Only fixed case names, never visible text, credentials or payloads.
+        val marker = "$phase $stage"
+        Log.i("VivianSyntheticQA", marker)
+        sendStatus(statusCode, Bundle().apply {
+            putString("case", stage)
+            putString("marker", marker)
+            putInt("passed", count)
+        })
     }
     private fun launch(surface: String): SyntheticUiHost {
         val value = startActivitySync(Intent(targetContext, SyntheticUiHost::class.java)
