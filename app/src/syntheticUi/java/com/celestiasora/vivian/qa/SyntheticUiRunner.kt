@@ -371,9 +371,12 @@ class SyntheticUiRunner : Instrumentation() {
         // A keyboard or focus transition can move a matched Compose node between frames.
         var previous: Rect? = null
         var ready: Rect? = null
+        var positionSince = SystemClock.uptimeMillis()
         until("stable touch location in " + step.ifEmpty { stage }) {
             val found = find(match)?.let(::bounds)?.takeUnless(::coveredByIme)
-            val stable = found != null && found == previous
+            val now = SystemClock.uptimeMillis()
+            if (found != previous || found == null) positionSince = now
+            val stable = found != null && now - positionSince >= 220L
             previous = found
             if (stable) ready = found
             stable
