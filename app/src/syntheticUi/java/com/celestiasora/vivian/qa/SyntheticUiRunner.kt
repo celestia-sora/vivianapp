@@ -215,6 +215,13 @@ class SyntheticUiRunner : Instrumentation() {
             result = Activity.RESULT_OK
             summary.putString("result", "PASS")
         } catch (e: Exception) {
+            val currentHost = host
+            runOnMainSync {
+                summary.putBoolean("fixtureHostFocused", currentHost?.hasWindowFocus() == true)
+                summary.putBoolean("fixtureHostFinishing", currentHost?.isFinishing == true)
+                summary.putString("fixtureSurface", currentHost?.intent?.getStringExtra("surface").orEmpty())
+            }
+            summary.putBoolean("fixtureAccessibilityRoot", fixtureRoot() != null)
             // Only fixture names / our fixed assertion messages; no trees, credentials or payloads.
             summary.putString("result", "FAIL: " + stage + (if (step.isEmpty()) "" else " / " + step) +
                 " (" + e.javaClass.simpleName + ": " +
