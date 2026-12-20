@@ -139,18 +139,24 @@ fun MainShell(
     }
 
     BackHandler(enabled = state.screen != Screen.CHAT) {
-        vm.navigate(if (state.screen == Screen.MENU) Screen.CHAT else Screen.MENU)
+        vm.navigate(when (state.screen) {
+            Screen.CHARACTER -> Screen.COMPANION
+            Screen.PLUGINS -> Screen.SETTINGS
+            Screen.MENU, Screen.COMPANION -> Screen.CHAT
+            else -> Screen.MENU
+        })
     }
 
-    val showPanel = state.screen != Screen.CHAT
+    val showPanel = state.screen != Screen.CHAT && state.screen != Screen.COMPANION
     val animatedDim by animateFloatAsState(
         targetValue = if (showPanel) 0.3f else 0f,
         animationSpec = tween(250),
         label = "shell-dim"
     )
 
-    Box(Modifier.fillMaxSize()) {
-        ChatScreen(
+    Column(Modifier.fillMaxSize()) {
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        if (state.screen == Screen.COMPANION) ChatScreen(
             state = state,
             background = background,
             onMenu = { vm.navigate(Screen.MENU) },
@@ -167,7 +173,7 @@ fun MainShell(
             onStopSpeaking = vm::stopSpeaking,
             onRetry = vm::retryLast,
             onDismissError = vm::clearError,
-        )
+        ) else if (state.screen == Screen.CHAT) NativeTextChat(vm = vm, state = state, onOpenMenu = { vm.navigate(Screen.MENU) })
 
         if (animatedDim > 0f) {
             Box(
@@ -185,7 +191,7 @@ fun MainShell(
             )
         }
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = showPanel,
             enter = scaleIn(
                 spring(0.7f, 500f),
@@ -195,8 +201,9 @@ fun MainShell(
             exit = scaleOut(targetScale = 0.9f) + fadeOut(),
         ) {
             when (state.screen) {
-                Screen.MENU -> PanelSurface {
-                    MenuPanel(
+                Screen.MENU -> {
+                    NativeMore(
+                        themeMode = state.themeMode,
                         onClose = { vm.navigate(Screen.CHAT) },
                         onNavigate = vm::navigate,
                         onNewConversation = {
@@ -267,8 +274,8 @@ fun MainShell(
                 Screen.CHARACTER -> PanelSurface {
                     CharacterScreen(
                         state = state,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
+                        onBack = { vm.navigate(Screen.COMPANION) },
+                        onClose = { vm.navigate(Screen.COMPANION) },
                         onRefreshModels = vm::refreshModels,
                         onSyncModel = vm::syncModel,
                         onSelectModel = vm::selectModel,
@@ -313,10 +320,14 @@ fun MainShell(
                         onCheckUpdates = { vm.checkForUpdates(manual = true) },
                         onReset = vm::resetVivian,
                         onSignOut = vm::signOut,
+                        onThemeMode = vm::setTheme,
+                        onPlugins = { vm.navigate(Screen.PLUGINS) },
+                        onStorage = { vm.navigate(Screen.STATUS) },
                     )
                 }
 
-                Screen.CHAT -> Unit
+                Screen.PLUGINS -> NativePluginsScreen(state.token, state.themeMode, onBack = { vm.navigate(Screen.SETTINGS) })
+                Screen.CHAT, Screen.COMPANION -> Unit
             }
         }
 
@@ -327,6 +338,10 @@ fun MainShell(
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
+      }
+      if (state.screen == Screen.CHAT || state.screen == Screen.MENU) {
+          NativePrimaryNavigation(state.screen, state.themeMode, vm::navigate)
+      }
     }
 }
 

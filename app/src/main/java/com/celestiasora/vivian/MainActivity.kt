@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.celestiasora.vivian.data.AppUpdater
 import com.celestiasora.vivian.ui.LoginScreen
 import com.celestiasora.vivian.ui.MainShell
+import com.celestiasora.vivian.ui.rememberNativeAppLanguage
 import com.celestiasora.vivian.ui.UpdateDialog
 import com.celestiasora.vivian.ui.UpdateLaunchTarget
 import com.celestiasora.vivian.ui.VivianViewModel
@@ -78,8 +79,10 @@ private fun Root(vm: VivianViewModel) {
         }
     }
 
+    LaunchedEffect(state.token) { if (state.token != null) vm.checkForUpdates(manual = false) }
+
     androidx.compose.runtime.CompositionLocalProvider(
-        com.celestiasora.vivian.ui.LocalUiLang provides com.celestiasora.vivian.ui.uiLangFor(state.language),
+        com.celestiasora.vivian.ui.LocalUiLang provides rememberNativeAppLanguage(),
     ) {
         VivianTheme(state.themeMode) {
         val view = LocalView.current

@@ -2,6 +2,8 @@ package com.celestiasora.vivian.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -96,6 +98,7 @@ class AppUpdater(
     private val latestReleaseUrl: String = DEFAULT_LATEST_RELEASE_URL,
     private val apiClient: OkHttpClient = defaultApiClient(),
     private val downloadClient: OkHttpClient = defaultDownloadClient(),
+    private val vivianSession: () -> String? = { null },
 ) {
 
     fun checkForUpdate(
@@ -134,17 +137,22 @@ class AppUpdater(
         etag: String?,
         nowMs: Long,
     ): FetchOutcome {
+        val protectedRoute = latestReleaseUrl == DEFAULT_LATEST_RELEASE_URL
+        val session = if (protectedRoute) vivianSession() else null
+        if (protectedRoute && session.isNullOrBlank()) return FetchOutcome.Done(UpdateCheckResult.Throttled)
         val requestBuilder = Request.Builder()
             .url(latestReleaseUrl)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "Vivian-Android/$currentVersion")
-        if (!etag.isNullOrBlank()) {
+        if (session != null) requestBuilder.header("Authorization", "Bearer $session")
+        if (!protectedRoute && !etag.isNullOrBlank()) {
             requestBuilder.header("If-None-Match", etag)
         }
 
         val response = try {
-            apiClient.newCall(requestBuilder.build()).execute()
+            val client = if (protectedRoute) apiClient.newBuilder().followRedirects(false).followSslRedirects(false).build() else apiClient
+            client.newCall(requestBuilder.build()).execute()
         } catch (error: IOException) {
             return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.OFFLINE, error.message))
         }
@@ -157,6 +165,10 @@ class AppUpdater(
                 return FetchOutcome.Done(evaluateParsedRelease(currentVersion, parsed))
             }
 
+            if (protectedRoute && res.code == 404) {
+                store.lastUpdateCheckAt = nowMs
+                return FetchOutcome.Done(UpdateCheckResult.UpToDate)
+            }
             if (res.code == 403 || res.code == 429) {
                 return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED, "HTTP ${res.code}"))
             }
@@ -169,6 +181,9 @@ class AppUpdater(
             val parsed = parseReleaseMetadata(body)
                 ?: return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Invalid release JSON"))
 
+            if (protectedRoute && parsed.release?.let { !isVivianReleaseUrl(it.downloadUrl, it.tagName) || it.sha256 == null || it.sizeBytes !in 1L..MAX_APK_BYTES } == true) {
+                return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Invalid Vivian release metadata"))
+            }
             val evaluated = evaluateParsedRelease(currentVersion, parsed)
             if (evaluated !is UpdateCheckResult.Error) {
                 store.updateEtag = res.header("ETag")
@@ -208,13 +223,20 @@ class AppUpdater(
         updatesDir.listFiles()?.forEach { it.delete() }
 
         val partFile = File(updatesDir, "${targetFile.name}.part")
+        val protectedRoute = latestReleaseUrl == DEFAULT_LATEST_RELEASE_URL
+        val session = if (protectedRoute) vivianSession() else null
+        if (protectedRoute && (session.isNullOrBlank() || !isVivianReleaseUrl(release.downloadUrl, release.tagName) || release.sha256 == null || release.sizeBytes !in 1L..MAX_APK_BYTES)) {
+            throw UpdateDownloadException(UpdateErrorKind.HTTP, "Missing authorized Vivian release")
+        }
         val request = Request.Builder()
             .url(release.downloadUrl)
             .header("Accept", "application/octet-stream")
             .header("User-Agent", "Vivian-Android")
+            .apply { if (session != null) header("Authorization", "Bearer $session") }
             .build()
 
-        val call = downloadClient.newCall(request)
+        val client = if (protectedRoute) downloadClient.newBuilder().followRedirects(false).followSslRedirects(false).build() else downloadClient
+        val call = client.newCall(request)
         onCallCreated(call)
 
         val response = try {
@@ -254,6 +276,9 @@ class AppUpdater(
                             }
                             val read = input.read(buffer)
                             if (read == -1) break
+                            if (downloaded + read > MAX_APK_BYTES || (release.sizeBytes > 0 && downloaded + read > release.sizeBytes)) {
+                                throw IOException("APK is larger than declared")
+                            }
                             output.write(buffer, 0, read)
                             digest.update(buffer, 0, read)
                             downloaded += read
@@ -348,7 +373,27 @@ class AppUpdater(
 
     companion object {
         const val DEFAULT_LATEST_RELEASE_URL =
-            "https://api.github.com/repos/celestia-sora/vivianapp/releases/latest"
+            "https://vivianlabs.vercel.app/api/android/releases/latest"
+        private const val MAX_APK_BYTES = 150L * 1024 * 1024
+        private val RELEASE_TAG = Regex("v[0-9]+\\.[0-9]+\\.[0-9]+")
+
+        internal fun isVivianReleaseUrl(url: String, tag: String): Boolean =
+            RELEASE_TAG.matches(tag) && url == "https://vivianlabs.vercel.app/api/android/releases/download/$tag"
+
+        /** The OS checks again, but reject wrong-package or different-signer files before showing install. */
+        @Suppress("DEPRECATION")
+        fun matchesInstalledPackage(context: Context, apk: File): Boolean = runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val installed = pm.getPackageInfo(context.packageName, flags)
+            val candidate = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
+            val baseline = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners else installed.signatures
+            val incoming = if (Build.VERSION.SDK_INT >= 28) candidate.signingInfo?.apkContentsSigners else candidate.signatures
+            val installedVersion = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
+            val candidateVersion = if (Build.VERSION.SDK_INT >= 28) candidate.longVersionCode else candidate.versionCode.toLong()
+            candidate.packageName == context.packageName && candidateVersion > installedVersion &&
+                !baseline.isNullOrEmpty() && !incoming.isNullOrEmpty() && baseline.toSet() == incoming.toSet()
+        }.getOrDefault(false)
         const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
         fun updatesDir(context: Context): File = File(context.cacheDir, "updates")

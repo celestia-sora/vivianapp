@@ -159,7 +159,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsStore(app)
     private val tokens = SecureTokenStore(app)
     private val api = VivianApi(settings, tokens)
-    private val updater = AppUpdater(settings)
+    private val updater = AppUpdater(settings, vivianSession = tokens::token)
     private val live2d = Live2dStore(app)
     private val recorder = AudioRecorder(app)
     private val tts = TtsPlayer(app)
@@ -457,10 +457,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         val text = current.input.trim()
         val attachment = current.attachment
         if (text.isEmpty() && attachment == null) return
-        android.util.Log.d(
-            "VivianChat",
-            "send() called: text='$text', imageAttached=${attachment != null}, imageChars=${attachment?.dataUrl?.length ?: 0}, history=${current.messages.size} msgs, conversationId=${current.conversationId}",
-        )
 
         val conversationId = current.conversationId.ifBlank { UUID.randomUUID().toString() }
         val create = conversationId !in current.cloudIds
@@ -503,7 +499,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val history = nextMessages.filterNot { it.pending || it.failed }
-                android.util.Log.d("VivianChat", "Sending ${history.size} msgs to API. Last user: '${history.lastOrNull { it.role == "user" }?.text?.take(80)}'")
                 val result = withContext(Dispatchers.IO) {
                     api.chat(
                         messages = history,
@@ -539,7 +534,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                     applySceneFromServer(result.sceneId)
                 }
                 persist()
-                android.util.Log.d("VivianChat", "API reply: '${result.text.take(120)}'")
                 speak(result.text)
             } catch (error: Exception) {
                 if (signOutIfAuth(error)) return@launch
@@ -583,7 +577,6 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 onPrepared(false)
             } else {
                 _state.update { it.copy(attachment = Attachment(prepared.dataUrl, prepared.preview)) }
-                android.util.Log.i("VivianChat", "Image prepared for chat: ${prepared.bytes} bytes")
                 onPrepared(true)
             }
         }
@@ -591,7 +584,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearAttachment() = _state.update { it.copy(attachment = null) }
 
-    fun startRecording(): Boolean {
+    fun startRecording(autoSendAtTimeout: Boolean = true): Boolean {
         val current = _state.value
         if (current.recording || current.transcribing || current.sending) return false
         stopSpeaking()
@@ -606,7 +599,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 val seconds = _state.value.recordSeconds + 1
                 _state.update { it.copy(recordSeconds = seconds) }
                 if (seconds >= MAX_RECORD_SECONDS) {
-                    stopRecording()
+                    stopRecording(autoSend = autoSendAtTimeout)
                     break
                 }
             }
@@ -1526,7 +1519,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun navigate(screen: Screen) {
-        if (screen != Screen.CHAT) tts.stop()
+        if (screen != Screen.CHAT && screen != Screen.COMPANION) tts.stop()
         _state.update { it.copy(screen = screen) }
         when (screen) {
             Screen.MEMORY -> if (!_state.value.memoriesLoaded) refreshMemories()
@@ -1551,12 +1544,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             if (pending != null) {
                 val (release, file) = pending
                 if (AppUpdater.canRequestPackageInstalls(app)) {
-                    _state.update {
-                        it.copy(
-                            updateState = UpdateUiState.ReadyToInstall(release, file),
-                            updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, file),
-                        )
-                    }
+                    proceedToInstall(release, file)
                 } else {
                     _state.update {
                         it.copy(updateState = UpdateUiState.PermissionRequired(release, file, deniedAfterReturn = true))
@@ -1574,7 +1562,9 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun checkForUpdatesInternal(manual: Boolean) {
-        if (manual) _state.update { it.copy(checkingUpdates = true) }
+        if (BuildConfig.APPLICATION_ID != "com.celestiasora.vivian" || _state.value.token == null ||
+            _state.value.checkingUpdates || _state.value.updateState is UpdateUiState.Downloading) return
+        _state.update { it.copy(checkingUpdates = true) }
         val result = withContext(Dispatchers.IO) {
             updater.checkForUpdate(BuildConfig.VERSION_NAME, manual = manual)
         }
@@ -1673,6 +1663,10 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun proceedToInstall(release: AppReleaseInfo, apkFile: File) {
         val app = getApplication<Application>()
+        if (!AppUpdater.matchesInstalledPackage(app, apkFile)) {
+            reportInstallLaunchFailed("This APK cannot update the installed Vivian app. Its package, version or signing key does not match.")
+            return
+        }
         if (AppUpdater.canRequestPackageInstalls(app)) {
             _state.update {
                 it.copy(
@@ -1741,12 +1735,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             if (target == null) return@launch
             val (release, apkFile) = target
             if (AppUpdater.canRequestPackageInstalls(app)) {
-                _state.update {
-                    it.copy(
-                        updateState = UpdateUiState.ReadyToInstall(release, apkFile),
-                        updateLaunchEvent = UpdateLaunchEvent(UpdateLaunchTarget.INSTALL_APK, apkFile),
-                    )
-                }
+                proceedToInstall(release, apkFile)
             } else {
                 _state.update {
                     it.copy(updateState = UpdateUiState.PermissionRequired(release, apkFile, deniedAfterReturn = true))

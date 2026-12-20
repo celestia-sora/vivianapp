@@ -22,6 +22,12 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 Or open the folder in Android Studio and press Run. `local.properties` points at the local SDK and
 is intentionally git-ignored.
 
+## Android 1.1 development
+
+The Chat, Companion, More, Settings and Plugins surfaces are native Compose. The old full-screen CameraX screen and its bundled Live2D preview remain unchanged. Google consent and operations not exposed to the read-only native connector use an external browser instead of an embedded site. Android Photo Picker and editable voice drafts are native.
+
+This release retains package com.celestiasora.vivian but starts a new signing lineage because the original key was lost. An installation signed with the original key needs a one-time uninstall and reinstall. Preserve or sync device-only data before uninstalling. Subsequent updates with the same new signing key can be installed from the app with Android confirmation.
+
 ## Signing in
 
 1. **Email + password** — the primary path. Uses vivianAuth `POST /api/auth/signin`; the returned

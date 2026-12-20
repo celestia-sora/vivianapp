@@ -43,6 +43,15 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun authenticatesOnlyExactVivianUpdatePaths() {
+        val canonical = "https://vivianlabs.vercel.app/api/android/releases/download/v1.2.3"
+        assertTrue(AppUpdater.isVivianReleaseUrl(canonical, "v1.2.3"))
+        assertFalse(AppUpdater.isVivianReleaseUrl(canonical, "v1.2.4"))
+        assertFalse(AppUpdater.isVivianReleaseUrl(canonical + "?redirect=elsewhere", "v1.2.3"))
+        assertFalse(AppUpdater.isVivianReleaseUrl(canonical.replace(".app/", ".app.example/"), "v1.2.3"))
+    }
+
+    @Test
     fun semverComparisonHandlesMultiDigitAndPrefixes() {
         assertTrue(AppUpdater.isNewerVersion("1.0.0", "v1.0.1"))
         assertTrue(AppUpdater.isNewerVersion("1.0.2", "v1.0.10"))

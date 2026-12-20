@@ -105,7 +105,7 @@ data class ChatCache(
     val messages: List<ChatMessage>,
 )
 
-enum class Screen { CHAT, MENU, CONVERSATIONS, MEMORY, CHARACTER, SCENES, VOICE, STATUS, SETTINGS }
+enum class Screen { CHAT, COMPANION, MENU, PLUGINS, CONVERSATIONS, MEMORY, CHARACTER, SCENES, VOICE, STATUS, SETTINGS }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
