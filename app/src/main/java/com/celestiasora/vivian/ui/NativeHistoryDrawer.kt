@@ -92,7 +92,7 @@ internal fun NativeHistoryDrawer(
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(14.dp)) {
                         if (searching) {
                             VivianSafeInput(value = query, onChange = { query = it.take(120) }, label = tr("conv.searchPh"),
-                                ink = ink, muted = muted, line = border, accent = accent, surface = surface,
+                                ink = ink, muted = muted, line = muted.copy(alpha = .34f), accent = accent, surface = surface,
                                 modifier = Modifier.fillMaxWidth(), fieldModifier = Modifier.focusRequester(searchFocus), enabled = visible,
                                 trailing = {
                                     IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Rounded.Close, close) }
