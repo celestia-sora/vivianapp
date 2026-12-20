@@ -81,7 +81,7 @@ internal fun VivianWebSettingsHome(
                 },
             )
         }
-        LazyColumn(state = listState, modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f),
+        LazyColumn(state = listState, modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f).testTag("vivian-settings-list"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)) {
             item("appearance") { WebSettingsHeading(appearance, palette) }

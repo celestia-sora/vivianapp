@@ -108,10 +108,7 @@ class SyntheticUiRunner : Instrumentation() {
             var node = find(checkUpdate)
             repeat(12) {
                 if (node == null) {
-                    val list = find { n -> n.isScrollable && n.actionList.any {
-                        a -> a.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    } } ?: error("No scrollable settings list.")
-                    list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    scrollSettings()
                     SystemClock.sleep(220)
                     node = find(checkUpdate)
                 }
@@ -136,7 +133,7 @@ class SyntheticUiRunner : Instrumentation() {
             val field = { n: AccessibilityNodeInfo -> n.isEditable }
             until("instructions field reachable") {
                 if (find(field) != null) true else {
-                    find { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    scrollSettings()
                     SystemClock.sleep(170)
                     false
                 }
@@ -221,6 +218,19 @@ class SyntheticUiRunner : Instrumentation() {
     private fun byText(value: String): (AccessibilityNodeInfo) -> Boolean = {
         it.text?.toString() == value || it.contentDescription?.toString() == value
     }
+    private fun scrollSettings() {
+        val list = requireNode(byTag("vivian-settings-list"))
+        if (list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) ||
+            list.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id)) return
+        // Compose versions expose different directional accessibility actions.
+        // Swipe strictly inside the synthetic Settings list, never screen coordinates guessed from another app.
+        val box = bounds(list)
+        val x = box.centerX()
+        val fromY = box.top + (box.height() * .74f).roundToInt()
+        val toY = box.top + (box.height() * .32f).roundToInt()
+        drag(Rect(x - 1, fromY - 1, x + 1, fromY + 1), Rect(x - 1, toY - 1, x + 1, toY + 1), false)
+    }
+
     private fun byDesc(value: String): (AccessibilityNodeInfo) -> Boolean = {
         it.contentDescription?.toString() == value
     }
