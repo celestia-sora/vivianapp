@@ -2,7 +2,6 @@ package com.celestiasora.vivian.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -31,15 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
@@ -180,7 +171,11 @@ internal fun VivianTouchDock(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val ink = if (index == activeForColor) selected else idle
-            DockMark(tab, ink, if (expanded) Modifier.size(20.dp) else Modifier.size(25.dp))
+            WebIcon(when (tab) {
+                VivianDockTab.CHAT -> WebGlyph.Chat
+                VivianDockTab.COMPANION -> WebGlyph.Companion
+                VivianDockTab.MORE -> WebGlyph.More
+            }, ink, Modifier.size(if (expanded) 20.dp else 25.dp), selected = index == activeForColor)
             if (expanded) Text(label, color = ink, fontSize = 10.sp, maxLines = 1)
         }
     }
@@ -199,29 +194,6 @@ internal fun VivianTouchDock(
                 tabs.indices.forEach { TabCell(it) }
             } else Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 tabs.indices.forEach { TabCell(it) }
-            }
-        }
-    }
-}
-
-// Lucide icon vectors from the web design reference; license in res/raw/lucide_license.txt.
-private const val MessageOutline = "M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
-private const val HeartOutline = "M7.828 13.07A3 3 0 0 1 12 8.764a3 3 0 0 1 5.004 2.224 3 3 0 0 1-.832 2.083l-3.447 3.62a1 1 0 0 1-1.45-.001z"
-
-@Composable
-private fun DockMark(tab: VivianDockTab, ink: Color, modifier: Modifier) {
-    val speech = remember { PathParser().parsePathString(MessageOutline).toPath() }
-    val heart = remember { PathParser().parsePathString(HeartOutline).toPath() }
-    Canvas(modifier) {
-        scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
-            val stroke = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            if (tab == VivianDockTab.MORE) {
-                drawRoundRect(ink, Offset(3f, 3f), Size(18f, 18f), CornerRadius(2f), style = stroke)
-                drawLine(ink, Offset(3f, 12f), Offset(21f, 12f), 2f, StrokeCap.Round)
-                drawLine(ink, Offset(12f, 3f), Offset(12f, 21f), 2f, StrokeCap.Round)
-            } else {
-                drawPath(speech, ink, style = stroke)
-                if (tab == VivianDockTab.COMPANION) drawPath(heart, ink, style = stroke)
             }
         }
     }

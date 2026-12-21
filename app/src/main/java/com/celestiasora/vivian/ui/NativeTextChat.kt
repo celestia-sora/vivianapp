@@ -81,13 +81,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -314,7 +309,7 @@ internal fun NativeChatContent(
                 action = { feedback(); onOpenMenu() },
                 tones = tones,
                 modifier = Modifier.align(Alignment.CenterStart),
-            ) { ChatGlyph(Glyph.Menu, tr("chat.mainMenu"), size = 23.dp) }
+            ) { ChatGlyph(WebGlyph.Menu, tr("chat.mainMenu"), size = 23.dp) }
 
             Column(
                 Modifier.align(Alignment.Center),
@@ -336,7 +331,7 @@ internal fun NativeChatContent(
                     tones = tones,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
-                    ChatGlyph(if (state.messages.isEmpty()) Glyph.AudioLines else Glyph.Phone,
+                    ChatGlyph(if (state.messages.isEmpty()) WebGlyph.AudioLines else WebGlyph.Phone,
                         uiText("Call Vivian", "โทรหา Vivian", "Vivianに電話", "Vivian에게 전화", "致电 Vivian"),
                     )
                 }
@@ -390,7 +385,7 @@ internal fun NativeChatContent(
                             }
                         }
                         IconButton(onClick = { micError = false; actions.clearError() }) {
-                            ChatGlyph(Glyph.Close, uiText("Dismiss error", "ปิดข้อความผิดพลาด", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
+                            ChatGlyph(WebGlyph.Close, uiText("Dismiss error", "ปิดข้อความผิดพลาด", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
                         }
                     }
                 }
@@ -408,7 +403,7 @@ internal fun NativeChatContent(
                     )
                     Text(tr("chat.attached"), Modifier.padding(start = 9.dp).weight(1f), color = tones.muted, style = MaterialTheme.typography.bodySmall)
                     IconButton(onClick = { feedback(); actions.clearAttachment() }, enabled = !preparing) {
-                        ChatGlyph(Glyph.Close, uiText("Remove photo", "เอารูปออก", "写真を削除", "사진 제거", "移除照片"), tint = tones.text)
+                        ChatGlyph(WebGlyph.Close, uiText("Remove photo", "เอารูปออก", "写真を削除", "사진 제거", "移除照片"), tint = tones.text)
                     }
                 }
             }
@@ -433,7 +428,7 @@ internal fun NativeChatContent(
                     modifier = Modifier.size(44.dp),
                     onClick = { feedback(); pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 ) {
-                    ChatGlyph(Glyph.Plus, tr("chat.attachImage"), tint = if (canUseInput && !preparing) tones.text else tones.muted)
+                    ChatGlyph(WebGlyph.Plus, tr("chat.attachImage"), tint = if (canUseInput && !preparing) tones.text else tones.muted)
                 }
                 BasicTextField(
                     value = state.input,
@@ -458,7 +453,7 @@ internal fun NativeChatContent(
                 )
                 if (state.recording) {
                     IconButton(onClick = { feedback(); actions.stopRecording() }, modifier = Modifier.size(44.dp)) {
-                        ChatGlyph(Glyph.Stop, tr("chat.stop"), tint = tones.error)
+                        ChatGlyph(WebGlyph.Stop, tr("chat.stop"), tint = tones.error)
                     }
                 } else {
                     IconButton(
@@ -471,14 +466,14 @@ internal fun NativeChatContent(
                                 actions.startRecording()
                             } else requestMic.launch(Manifest.permission.RECORD_AUDIO)
                         },
-                    ) { ChatGlyph(Glyph.Mic, tr("chat.mic"), tint = if (canUseInput && !preparing) tones.text else tones.muted) }
+                    ) { ChatGlyph(WebGlyph.Mic, tr("chat.mic"), tint = if (canUseInput && !preparing) tones.text else tones.muted) }
                 }
                 if (state.input.isNotBlank() || state.attachment != null) {
                     IconButton(onClick = { send() }, modifier = Modifier.size(48.dp), enabled = canSend) {
                         Surface(Modifier.size(36.dp), CircleShape, color = if (canSend) tones.action else tones.incoming,
                             contentColor = if (canSend) tones.onAction else tones.muted) {
                             Box(contentAlignment = Alignment.Center) {
-                                ChatGlyph(Glyph.ArrowUp, tr("chat.send"), size = 20.dp)
+                                ChatGlyph(WebGlyph.ArrowUp, tr("chat.send"), size = 20.dp)
                             }
                         }
                     }
@@ -646,24 +641,7 @@ private fun ChatThinking(modifier: Modifier, tint: Color, motion: Boolean) {
     }
 }
 
-private enum class Glyph(val svg: String) {
-    Menu("M4 6h16 M4 12h16 M4 18h16"),
-    Plus("M5 12h14 M12 5v14"),
-    Close("m18 6-12 12 M6 6l12 12"),
-    ArrowUp("m5 12 7-7 7 7 M12 19V5"),
-    Stop("M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"),
-    Mic("M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3"),
-    AudioLines("M2 10v3 M6 6v11 M10 3v18 M14 8v7 M18 5v13 M22 10v3"),
-    Phone("M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"),
-}
-
 @Composable
-private fun ChatGlyph(glyph: Glyph, label: String, tint: Color = LocalContentColor.current, size: Dp = 22.dp) {
-    val path = remember(glyph) { PathParser().parsePathString(glyph.svg).toPath() }
-    Canvas(Modifier.size(size).semantics { contentDescription = label }) {
-        val factor = this.size.width / 24f
-        scale(factor, factor, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-            drawPath(path, tint, style = Stroke(width = if (glyph == Glyph.Menu) 2.05f else 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
+private fun ChatGlyph(glyph: WebGlyph, label: String, tint: Color = LocalContentColor.current, size: Dp = 22.dp) {
+    WebIcon(glyph, tint, Modifier.size(size).semantics { contentDescription = label })
 }

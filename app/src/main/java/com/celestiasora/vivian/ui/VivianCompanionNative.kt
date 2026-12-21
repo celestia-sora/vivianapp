@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,18 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -181,7 +174,7 @@ internal fun VivianCompanionNative(
                                 else -> micDenied = false
                             }
                         }) {
-                            CompanionIcon(CompanionGlyph.Close, localCompanion("Dismiss notice", "ปิดข้อความ", "閉じる", "닫기", "关闭"))
+                            CompanionIcon(WebGlyph.Close, localCompanion("Dismiss notice", "ปิดข้อความ", "閉じる", "닫기", "关闭"))
                         }
                     }
                 }
@@ -192,7 +185,7 @@ internal fun VivianCompanionNative(
                         Image(it.preview, tr("chat.imageWord"), Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
                         Text(tr("chat.attached"), Modifier.weight(1f).padding(horizontal = 9.dp), fontSize = 13.sp)
                         VivianGrowthButton(action = actions.clearAttachment, enabled = !state.sending && !attachments.pending && !liveBusy) {
-                            CompanionIcon(CompanionGlyph.Close, localCompanion("Remove photo", "เอารูปออก", "写真を外す", "사진 삭제", "移除照片"))
+                            CompanionIcon(WebGlyph.Close, localCompanion("Remove photo", "เอารูปออก", "写真を外す", "사진 삭제", "移除照片"))
                         }
                     }
                 }
@@ -332,15 +325,15 @@ private fun CompanionHeader(
     colors: CompanionColors, menu: () -> Unit, live: Boolean, cameraEnabled: Boolean, camera: () -> Unit, call: (() -> Unit)?,
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        CompanionRound(colors, CompanionGlyph.Menu, tr("chat.mainMenu"), menu)
+        CompanionRound(colors, WebGlyph.Menu, tr("chat.mainMenu"), menu)
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             val close = localCompanion("Close live camera", "ปิดกล้องไลฟ์", "ライブカメラを閉じる", "라이브 카메라 닫기", "关闭实时相机")
             CompanionRound(
-                colors, if (live) CompanionGlyph.Close else CompanionGlyph.Camera,
+                colors, if (live) WebGlyph.Close else WebGlyph.Camera,
                 if (live) close else tr("chat.camera"), camera, enabled = cameraEnabled,
                 modifier = Modifier.testTag(if (live) "vivian-camera-close" else "vivian-camera-open"),
             )
-            if (call != null) CompanionRound(colors, CompanionGlyph.Phone,
+            if (call != null) CompanionRound(colors, WebGlyph.Phone,
                 localCompanion("Call Vivian", "โทรหา Vivian", "Vivianに電話", "Vivian에게 전화", "呼叫 Vivian"), call)
         }
     }
@@ -348,7 +341,7 @@ private fun CompanionHeader(
 
 @Composable
 private fun CompanionRound(
-    colors: CompanionColors, icon: CompanionGlyph, label: String, action: () -> Unit,
+    colors: CompanionColors, icon: WebGlyph, label: String, action: () -> Unit,
     enabled: Boolean = true, modifier: Modifier = Modifier,
 ) {
     VivianGrowthButton(action, modifier, enabled) {
@@ -375,15 +368,15 @@ private fun CompanionAttachmentMenu(
             Row(Modifier.fillMaxWidth().padding(start = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), color = colors.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 VivianGrowthButton(dismiss, enabled = active) {
-                    CompanionIcon(CompanionGlyph.Close, localCompanion("Close attachment menu", "ปิดเมนูไฟล์แนบ",
+                    CompanionIcon(WebGlyph.Close, localCompanion("Close attachment menu", "ปิดเมนูไฟล์แนบ",
                         "添付メニューを閉じる", "첨부 메뉴 닫기", "关闭附件菜单"), colors.muted)
                 }
             }
-            CompanionAttachmentChoice(colors, CompanionGlyph.File, "vivian-attach-file",
+            CompanionAttachmentChoice(colors, WebGlyph.File, "vivian-attach-file",
                 localCompanion("Attach file", "แนบไฟล์", "ファイルを添付", "파일 첨부", "附加文件"), active, onDocument)
-            CompanionAttachmentChoice(colors, CompanionGlyph.PhotoCamera, "vivian-take-photo",
+            CompanionAttachmentChoice(colors, WebGlyph.PhotoCamera, "vivian-take-photo",
                 localCompanion("Take photo", "ถ่ายรูป", "写真を撮る", "사진 찍기", "拍照"), active && takePhotoEnabled, onCamera)
-            CompanionAttachmentChoice(colors, CompanionGlyph.Picture, "vivian-choose-image",
+            CompanionAttachmentChoice(colors, WebGlyph.Image, "vivian-choose-image",
                 localCompanion("Choose image", "เลือกรูป", "画像を選択", "이미지 선택", "选择图片"), active, onGallery)
         }
     }
@@ -391,7 +384,7 @@ private fun CompanionAttachmentMenu(
 
 @Composable
 private fun CompanionAttachmentChoice(
-    colors: CompanionColors, glyph: CompanionGlyph, tag: String, label: String, enabled: Boolean, action: () -> Unit,
+    colors: CompanionColors, glyph: WebGlyph, tag: String, label: String, enabled: Boolean, action: () -> Unit,
 ) {
     VivianGrowthAction(action, Modifier.fillMaxWidth().testTag(tag), enabled) {
         Row(
@@ -427,7 +420,7 @@ private fun CompanionComposer(
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).border(1.dp, colors.stroke, shape).padding(horizontal = 3.dp),
             verticalAlignment = Alignment.CenterVertically) {
             VivianGrowthButton(onAttach, Modifier.testTag("vivian-companion-attach"), !busy && attachEnabled, onAttachAnchor) {
-                CompanionIcon(CompanionGlyph.Plus, localCompanion("Add attachment", "เพิ่มไฟล์แนบ", "添付を追加", "첨부 추가", "添加附件"),
+                CompanionIcon(WebGlyph.Plus, localCompanion("Add attachment", "เพิ่มไฟล์แนบ", "添付を追加", "첨부 추가", "添加附件"),
                     if (busy) colors.muted else colors.text)
             }
             BasicTextField(
@@ -446,13 +439,13 @@ private fun CompanionComposer(
                 },
             )
             VivianGrowthButton(onMic ?: {}, enabled = onMic != null && (!busy || recording)) {
-                CompanionIcon(if (recording) CompanionGlyph.Stop else CompanionGlyph.Mic,
+                CompanionIcon(if (recording) WebGlyph.Stop else WebGlyph.Mic,
                     tr(if (recording) "chat.stop" else "chat.mic"), if (onMic == null || (busy && !recording)) colors.muted else colors.text)
             }
             if (showSend) VivianGrowthButton(onSend, enabled = !busy && sendEnabled) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(if (busy || !sendEnabled) colors.stroke else colors.action),
                     contentAlignment = Alignment.Center) {
-                    CompanionIcon(CompanionGlyph.Up, tr("chat.send"), if (busy || !sendEnabled) colors.text else colors.onAction)
+                    CompanionIcon(WebGlyph.ArrowUp, tr("chat.send"), if (busy || !sendEnabled) colors.text else colors.onAction)
                 }
             }
         }
@@ -464,27 +457,9 @@ internal fun localCompanion(en: String, th: String, ja: String, ko: String, zh: 
     UiLang.EN -> en; UiLang.TH -> th; UiLang.JA -> ja; UiLang.KO -> ko; UiLang.ZH -> zh
 }
 
-private enum class CompanionGlyph(val path: String) {
-    Menu("M4 6h16 M4 12h16 M4 18h16"), Plus("M5 12h14 M12 5v14"),
-    Close("m18 6-12 12 M6 6l12 12"), Up("m5 12 7-7 7 7 M12 19V5"),
-    Stop("M5 5h14v14H5z"),
-    File("M6 3h8l5 5v13H6z M14 3v5h5 M9 13h7 M9 17h7"),
-    PhotoCamera("M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"),
-    Picture("M4 4h16v16H4z M4 17l5-5 4 4 3-3 4 4 M15 8h.1"),
-    Camera("M16 10.4 22 7v10l-6-3.4 M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"),
-    Mic("M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3"),
-    Phone("M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-17.7-17.74A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"),
-}
-
 @Composable
-private fun CompanionIcon(icon: CompanionGlyph, label: String?, color: Color = LocalContentColor.current) {
-    val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
-    Canvas(Modifier.size(22.dp).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })) {
-        val factor = size.width / 24f
-        scale(factor, factor, pivot = Offset.Zero) {
-            drawPath(path, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
+private fun CompanionIcon(icon: WebGlyph, label: String?, color: Color = LocalContentColor.current) {
+    WebIcon(icon, color, Modifier.size(22.dp).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }))
 }
 
 @Preview(widthDp = 384, heightDp = 832)

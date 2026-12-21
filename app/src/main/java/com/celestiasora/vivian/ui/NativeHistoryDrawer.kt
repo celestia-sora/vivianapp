@@ -11,14 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -97,9 +91,9 @@ internal fun NativeHistoryDrawer(
                 state.conversations.filter { historyTitleMatches(it.title.ifBlank { untitled }, query) }
             }
             val nav = listOf(
-                Triple(Screen.CHAT, webCopy("Chat", "แชต", "チャット", "채팅", "聊天"), Icons.AutoMirrored.Rounded.Chat),
-                Triple(Screen.COMPANION, "Companion", Icons.Rounded.FavoriteBorder),
-                Triple(Screen.MENU, webCopy("More", "เพิ่มเติม", "その他", "더 보기", "更多"), Icons.Rounded.GridView),
+                Triple(Screen.CHAT, webCopy("Chat", "แชต", "チャット", "채팅", "聊天"), WebGlyph.Chat),
+                Triple(Screen.COMPANION, "Companion", WebGlyph.Companion),
+                Triple(Screen.MENU, webCopy("More", "เพิ่มเติม", "その他", "더 보기", "更多"), WebGlyph.More),
             )
             Surface(
                 Modifier.width(width).fillMaxHeight()
@@ -145,7 +139,7 @@ internal fun NativeHistoryDrawer(
                                 enabled = visible, selected = active, role = Role.Tab,
                                 background = if (active) palette.highlight else palette.surface,
                             ) {
-                                Icon(icon, null, tint = if (active) palette.accent else palette.muted, modifier = Modifier.size(20.dp))
+                                WebIcon(icon, if (active) palette.accent else palette.muted, Modifier.size(20.dp), selected = active)
                                 Text(label, style = webType(16, palette.fg, FontWeight.SemiBold))
                             }
                         } }
@@ -204,7 +198,7 @@ internal fun NativeHistoryDrawer(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         VivianDestinationAction(palette, { onDismiss(); onNew() }, enabled = visible, background = palette.highlight) {
-                            Icon(Icons.Rounded.Add, null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            WebIcon(WebGlyph.Plus, palette.accent, Modifier.size(18.dp))
                             Text(webCopy("New", "แชตใหม่", "新規", "새 채팅", "新聊天"), style = webType(14, palette.accent, FontWeight.SemiBold))
                         }
                         Spacer(Modifier.weight(1f))
