@@ -33,6 +33,7 @@ class AppUpdaterTest {
         override var updateBackoffUntil: Long = 0L
         override var updateEtag: String? = null
         override var cachedReleaseJson: String? = null
+        override var updateMetadataEndpoint: String? = null
         override var pendingUpdateApkPath: String? = null
         override var pendingUpdateVersion: String? = null
         override var pendingUpdateSha256: String? = null
@@ -143,7 +144,7 @@ class AppUpdaterTest {
         val updater = AppUpdater(store, downloadClient = client)
         val release = AppReleaseInfo(publicTag, "1.1.2", "", publicAsset, publicName, payload.size.toLong(), hash)
         val cache = tempFolder.newFolder("verified")
-        val downloaded = updater.downloadApk(release, cache, { _, _ -> })
+        val downloaded = updater.downloadApk(release, cache, { _, _ -> }, currentVersion = "1.1.1")
         assertTrue(payload.contentEquals(downloaded.readBytes()))
         assertEquals(listOf(publicAsset, cdn), calls)
         assertNotNull(updater.recoverPendingUpdate("1.1.1", cache))
@@ -152,12 +153,121 @@ class AppUpdaterTest {
 
         redirect = "https://unsafe.invalid/update.apk"
         calls.clear()
-        val failed = runCatching { updater.downloadApk(release, cache, { _, _ -> }) }.exceptionOrNull()
+        val failed = runCatching { updater.downloadApk(release, cache, { _, _ -> }, currentVersion = "1.1.1") }.exceptionOrNull()
         assertEquals(UpdateErrorKind.HTTP, (failed as UpdateDownloadException).kind)
         assertEquals(listOf(publicAsset), calls)
         assertTrue(cache.listFiles().orEmpty().isEmpty())
     }
 
+    private val alphaEndpoint = "https://api.github.com/repos/celestia-sora/vivianapp-releases/releases/tags/Alpha"
+    private val alphaDownloads = "https://github.com/celestia-sora/vivianapp-releases/releases/download/Alpha"
+
+    private fun alphaAsset(sequence: Int, url: String = "$alphaDownloads/vivianlab-alpha.$sequence.apk",
+        digest: String = fakeDigest, size: Long = 1_024L): JSONObject =
+        JSONObject().put("name", "vivianlab-alpha.$sequence.apk").put("browser_download_url", url)
+            .put("size", size).put("digest", "sha256:$digest")
+
+    private fun alphaJson(vararg assets: JSONObject, tag: String = "Alpha", draft: Boolean = false,
+        prerelease: Boolean = true): String =
+        JSONObject().put("tag_name", tag).put("draft", draft).put("prerelease", prerelease)
+            .put("assets", JSONArray().apply { assets.forEach { put(it) } }).toString()
+
+    @Test
+    fun alphaChoosesHighestNumericSequenceAndKeepsItsMetadataSeparateFromStable() {
+        val store = InMemoryUpdateStore().apply {
+            // Simulate an old app that persisted legacy stable metadata and a 24h throttle.
+            cachedReleaseJson = releaseJson()
+            updateEtag = "\"stable-legacy\""
+            lastUpdateCheckAt = 10_000L
+        }
+        val endpoints = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            endpoints += request.url.toString()
+            assertNull(request.header("Authorization"))
+            assertNull(request.header("Cookie"))
+            if (request.url.toString() == alphaEndpoint) {
+                if (request.header("If-None-Match") == "\"alpha\"") {
+                    response(request, 304, "")
+                } else {
+                    assertNull(request.header("If-None-Match"))
+                    response(request, 200, alphaJson(alphaAsset(10), alphaAsset(2), alphaAsset(9)), "\"alpha\"")
+                }
+            } else {
+                assertEquals(AppUpdater.DEFAULT_LATEST_RELEASE_URL, request.url.toString())
+                assertNull(request.header("If-None-Match"))
+                response(request, 200, releaseJson(), "\"stable\"")
+            }
+        }.build()
+        val updater = AppUpdater(store, apiClient = client)
+        val result = updater.checkForUpdate("1.2.0-alpha.9", manual = false, nowMs = 10_001L) as UpdateCheckResult.Available
+        assertEquals("Alpha", result.release.tagName)
+        assertEquals("1.2.0-alpha.10", result.release.versionName)
+        assertEquals("vivianlab-alpha.10.apk", result.release.assetName)
+        assertEquals(result, updater.checkForUpdate("1.2.0-alpha.9", manual = true, nowMs = 10_002L))
+        assertEquals(UpdateCheckResult.UpToDate, updater.checkForUpdate("1.2.0-alpha.11", manual = true, nowMs = 10_003L))
+        val stable = updater.checkForUpdate("1.1.1", manual = false, nowMs = 10_004L) as UpdateCheckResult.Available
+        assertEquals("1.1.2", stable.release.versionName)
+        assertEquals(listOf(alphaEndpoint, alphaEndpoint, alphaEndpoint, AppUpdater.DEFAULT_LATEST_RELEASE_URL), endpoints)
+    }
+
+    @Test
+    fun alphaRejectsWrongReleaseStateAndMalformedNewestAssetWithoutFallback() {
+        val fixtures = listOf(
+            alphaJson(alphaAsset(3), tag = "alpha") to UpdateErrorKind.HTTP,
+            alphaJson(alphaAsset(3), tag = "v1.2.0") to UpdateErrorKind.HTTP,
+            alphaJson(alphaAsset(3), draft = true) to UpdateErrorKind.HTTP,
+            alphaJson(alphaAsset(3), prerelease = false) to UpdateErrorKind.HTTP,
+            alphaJson(alphaAsset(3, digest = "invalid"), alphaAsset(2)) to UpdateErrorKind.NO_APK_ASSET,
+            alphaJson(alphaAsset(3, url = "$alphaDownloads/vivianlab-alpha.2.apk"), alphaAsset(2)) to UpdateErrorKind.NO_APK_ASSET,
+            alphaJson(alphaAsset(3, url = "https://elsewhere.invalid/vivianlab-alpha.3.apk")) to UpdateErrorKind.NO_APK_ASSET,
+            alphaJson(alphaAsset(3, size = 151L * 1_024 * 1_024)) to UpdateErrorKind.NO_APK_ASSET,
+            alphaJson(JSONObject().put("name", "vivianlab.apk")) to UpdateErrorKind.NO_APK_ASSET,
+        )
+        for ((fixture, expected) in fixtures) {
+            val api = OkHttpClient.Builder().addInterceptor { chain ->
+                assertEquals(alphaEndpoint, chain.request().url.toString())
+                response(chain.request(), 200, fixture)
+            }.build()
+            val result = AppUpdater(InMemoryUpdateStore(), apiClient = api)
+                .checkForUpdate("1.2.0-alpha.1", manual = true) as UpdateCheckResult.Error
+            assertEquals(expected, result.kind)
+        }
+    }
+
+    @Test
+    fun alphaDownloadAndRecoveredInstallCannotCrossChannels() {
+        val payload = "alpha-payload"
+        val hash = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray()).joinToString("") { "%02x".format(it) }
+        val name = "vivianlab-alpha.2.apk"
+        val url = "$alphaDownloads/$name"
+        val release = AppReleaseInfo("Alpha", "1.2.0-alpha.2", "", url, name, payload.length.toLong(), hash)
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            assertEquals(url, chain.request().url.toString())
+            response(chain.request(), 200, payload)
+        }.build()
+        val updater = AppUpdater(InMemoryUpdateStore(), downloadClient = client)
+        val cache = tempFolder.newFolder("alpha")
+        val stable = AppReleaseInfo(publicTag, "1.1.2", "", publicAsset, publicName, payload.length.toLong(), hash)
+        for ((installed, candidate) in listOf("1.1.1" to release, "1.2.0-alpha.1" to stable,
+            "1.2.0-alpha.2" to release, "1.2.0-alpha.1" to release.copy(versionName = "1.2.0-alpha.3"))) {
+            val rejected = runCatching {
+                updater.downloadApk(candidate, cache, { _, _ -> }, currentVersion = installed)
+            }.exceptionOrNull() as UpdateDownloadException
+            assertEquals(UpdateErrorKind.HTTP, rejected.kind)
+        }
+        assertEquals(0, requests)
+        val file = updater.downloadApk(release, cache, { _, _ -> }, currentVersion = "1.2.0-alpha.1")
+        assertEquals(payload, file.readText())
+        assertNotNull(updater.recoverPendingUpdate("1.2.0-alpha.1", cache))
+        assertNull(updater.recoverPendingUpdate("1.1.1", cache))
+        assertFalse(file.exists())
+        assertTrue(AppUpdater.matchesUpdateVersionNames("1.2.0-alpha.9", "1.2.0-alpha.10", "1.2.0-alpha.10"))
+        assertFalse(AppUpdater.matchesUpdateVersionNames("1.2.0-alpha.9", "1.2.0-alpha.11", "1.2.0-alpha.10"))
+        assertFalse(AppUpdater.matchesUpdateVersionNames("1.2.0-alpha.9", "1.2.1", "1.2.1"))
+    }
     @Test
     fun semverComparisonHandlesMultiDigitAndPrefixes() {
         assertTrue(AppUpdater.isNewerVersion("1.0.0", "v1.0.1"))
@@ -339,6 +449,7 @@ class AppUpdaterTest {
                 release = goodRelease,
                 updatesDir = updatesDir,
                 onProgress = { downloaded, _ -> lastProgress = downloaded },
+                currentVersion = "1.0.0",
             )
             assertTrue(apkFile.isFile)
             assertEquals(payload.size.toLong(), lastProgress)
@@ -359,7 +470,7 @@ class AppUpdaterTest {
             )
             var threw = false
             try {
-                updater.downloadApk(badRelease, updatesDir, onProgress = { _, _ -> })
+                updater.downloadApk(badRelease, updatesDir, onProgress = { _, _ -> }, currentVersion = "1.0.0")
             } catch (error: UpdateDownloadException) {
                 threw = true
                 assertTrue(

@@ -118,6 +118,11 @@ app/src/main/java/com/celestiasora/vivian/
 Chat is intentionally one-shot (no NDJSON streaming): the UI shows a typing indicator, then the full
 reply. Text Chat does not request TTS; in Companion, unmuted replies can also be spoken.
 
+The stable updater checks GitHub's latest non-prerelease. An installed `1.2.0-alpha.N` build instead checks
+the existing published `Alpha` pre-release. Keep older release assets and add each new signed
+`vivianlab-alpha.N.apk` with the matching Android version name and a higher version code. Alpha builds
+without the separate channel need one manual installation of a newer Alpha before in-app Alpha updates work.
+
 ## Privacy & security notes
 
 - Bearer token: Android Keystore AES/GCM, never plaintext on disk, never logged.

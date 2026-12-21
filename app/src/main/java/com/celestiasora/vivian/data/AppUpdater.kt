@@ -24,6 +24,7 @@ interface UpdateMetadataStore {
     var updateBackoffUntil: Long
     var updateEtag: String?
     var cachedReleaseJson: String?
+    var updateMetadataEndpoint: String?
     var pendingUpdateApkPath: String?
     var pendingUpdateVersion: String?
     var pendingUpdateSha256: String?
@@ -109,6 +110,8 @@ class AppUpdater(
         manual: Boolean,
         nowMs: Long = System.currentTimeMillis(),
     ): UpdateCheckResult {
+        val endpoint = if (publicChannel && alphaSequence(currentVersion) != null) DEFAULT_ALPHA_RELEASE_URL else latestReleaseUrl
+        prepareMetadataStore(endpoint)
         if ((store.updateBackoffUntil - nowMs) in 1..CHECK_INTERVAL_MS) {
             return if (manual) UpdateCheckResult.Error(UpdateErrorKind.RATE_LIMITED) else UpdateCheckResult.Throttled
         }
@@ -119,18 +122,31 @@ class AppUpdater(
 
         val cachedJson = store.cachedReleaseJson
         val etag = store.updateEtag
-        val firstResult = fetchLatest(currentVersion, etag.takeIf { !cachedJson.isNullOrBlank() }, nowMs)
+        val firstResult = fetchLatest(currentVersion, endpoint, etag.takeIf { !cachedJson.isNullOrBlank() }, nowMs)
 
         // 304 with missing/corrupt local cache -> retry without etag
         if (firstResult == FetchOutcome.RetryWithoutEtag) {
             store.updateEtag = null
             store.cachedReleaseJson = null
-            return when (val retry = fetchLatest(currentVersion, null, nowMs)) {
+            return when (val retry = fetchLatest(currentVersion, endpoint, null, nowMs)) {
                 is FetchOutcome.Done -> retry.result
                 FetchOutcome.RetryWithoutEtag -> UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Unexpected 304")
             }
         }
         return (firstResult as FetchOutcome.Done).result
+    }
+
+    private fun prepareMetadataStore(endpoint: String) {
+        val previous = store.updateMetadataEndpoint
+        if (previous == endpoint) return
+        // Unlabelled caches from older builds were all fetched from the stable endpoint.
+        if (previous != null || endpoint != DEFAULT_LATEST_RELEASE_URL) {
+            store.updateEtag = null
+            store.cachedReleaseJson = null
+            store.lastUpdateCheckAt = 0L
+            store.updateBackoffUntil = 0L
+        }
+        store.updateMetadataEndpoint = endpoint
     }
 
     private sealed interface FetchOutcome {
@@ -140,11 +156,15 @@ class AppUpdater(
 
     private fun fetchLatest(
         currentVersion: String,
+        endpoint: String,
         etag: String?,
         nowMs: Long,
     ): FetchOutcome {
+        val alpha = endpoint == DEFAULT_ALPHA_RELEASE_URL
+        fun parse(body: String): ParsedRelease? =
+            if (alpha) parseAlphaReleaseMetadata(body) else parseReleaseMetadata(body, publicChannel)
         val requestBuilder = Request.Builder()
-            .url(latestReleaseUrl)
+            .url(endpoint)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "Vivian-Android/$currentVersion")
@@ -162,9 +182,9 @@ class AppUpdater(
         response.use { res ->
             if (res.code == 304) {
                 val cached = store.cachedReleaseJson ?: return FetchOutcome.RetryWithoutEtag
-                val parsed = parseReleaseMetadata(cached, publicChannel) ?: return FetchOutcome.RetryWithoutEtag
+                val parsed = parse(cached) ?: return FetchOutcome.RetryWithoutEtag
                 store.lastUpdateCheckAt = nowMs
-                return FetchOutcome.Done(evaluateParsedRelease(currentVersion, parsed))
+                return FetchOutcome.Done(evaluateParsedRelease(currentVersion, parsed, alpha))
             }
 
             if (res.code == 404) {
@@ -189,10 +209,10 @@ class AppUpdater(
             } catch (error: IOException) {
                 return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.OFFLINE, error.message))
             }
-            val parsed = parseReleaseMetadata(body, publicChannel)
+            val parsed = parse(body)
                 ?: return FetchOutcome.Done(UpdateCheckResult.Error(UpdateErrorKind.HTTP, "Invalid release JSON"))
 
-            val evaluated = evaluateParsedRelease(currentVersion, parsed)
+            val evaluated = evaluateParsedRelease(currentVersion, parsed, alpha)
             if (evaluated !is UpdateCheckResult.Error) {
                 store.updateBackoffUntil = 0L
                 store.updateEtag = res.header("ETag")
@@ -206,9 +226,11 @@ class AppUpdater(
     private fun evaluateParsedRelease(
         currentVersion: String,
         parsed: ParsedRelease,
+        alpha: Boolean,
     ): UpdateCheckResult {
-        if (parsed.isDraft || parsed.isPrerelease) return UpdateCheckResult.UpToDate
-        if (!isNewerVersion(currentVersion, parsed.versionName)) return UpdateCheckResult.UpToDate
+        if (!alpha && (parsed.isDraft || parsed.isPrerelease)) return UpdateCheckResult.UpToDate
+        if (alpha && parsed.versionName.isBlank()) return UpdateCheckResult.Error(UpdateErrorKind.NO_APK_ASSET)
+        if (!isNewerUpdateVersion(currentVersion, parsed.versionName)) return UpdateCheckResult.UpToDate
         val release = parsed.release ?: return UpdateCheckResult.Error(UpdateErrorKind.NO_APK_ASSET)
         return UpdateCheckResult.Available(release)
     }
@@ -218,9 +240,10 @@ class AppUpdater(
         release: AppReleaseInfo,
         updatesDir: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+        currentVersion: String,
         onCallCreated: (Call) -> Unit = {},
     ): File {
-        if (publicChannel && !isPublicRelease(release)) {
+        if (publicChannel && !isPublicRelease(release, currentVersion)) {
             throw UpdateDownloadException(UpdateErrorKind.HTTP, "Invalid Vivian release asset")
         }
         updatesDir.mkdirs()
@@ -361,7 +384,7 @@ class AppUpdater(
             return null
         }
 
-        if (!isNewerVersion(currentVersion, version)) {
+        if (!isNewerUpdateVersion(currentVersion, version)) {
             store.clearPendingUpdate()
             updatesDir.listFiles()?.forEach { it.delete() }
             return null
@@ -371,7 +394,7 @@ class AppUpdater(
         val release = AppReleaseInfo.fromJsonString(rawJson)
         val contained = runCatching { file.canonicalFile.parentFile == updatesDir.canonicalFile }.getOrDefault(false)
         if (!contained || !file.isFile || release == null || release.versionName != version ||
-            (publicChannel && !isPublicRelease(release)) || release.sha256 != store.pendingUpdateSha256 ||
+            (publicChannel && !isPublicRelease(release, currentVersion)) || release.sha256 != store.pendingUpdateSha256 ||
             !isVerifiedApkFile(file, release.sizeBytes, release.sha256)) {
             store.clearPendingUpdate()
             updatesDir.listFiles()?.forEach { it.delete() }
@@ -390,6 +413,10 @@ class AppUpdater(
     companion object {
         const val DEFAULT_LATEST_RELEASE_URL =
             "https://api.github.com/repos/celestia-sora/vivianapp-releases/releases/latest"
+        private const val DEFAULT_ALPHA_RELEASE_URL =
+            "https://api.github.com/repos/celestia-sora/vivianapp-releases/releases/tags/Alpha"
+        private const val ALPHA_TAG = "Alpha"
+        private const val ALPHA_VERSION_PREFIX = "1.2.0-alpha."
         private const val MAX_APK_BYTES = 150L * 1024 * 1024
         private const val MAX_METADATA_BYTES = 256L * 1024
         private const val PUBLIC_REPO_RELEASES = "https://github.com/celestia-sora/vivianapp-releases/releases/download"
@@ -397,6 +424,21 @@ class AppUpdater(
         private val GITHUB_ASSET_HOSTS = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
         private val SHA256 = Regex("[0-9a-fA-F]{64}")
         private val RELEASE_TAG = Regex("v[0-9]+\\.[0-9]+\\.[0-9]+")
+        private val ALPHA_VERSION = Regex("1\\.2\\.0-alpha\\.([1-9][0-9]*)")
+        private val ALPHA_APK = Regex("vivianlab-alpha\\.([1-9][0-9]*)\\.apk")
+
+        private fun alphaSequence(version: String): Int? =
+            ALPHA_VERSION.matchEntire(version)?.groupValues?.get(1)?.toIntOrNull()
+
+        private fun alphaAssetSequence(asset: String): Int? =
+            ALPHA_APK.matchEntire(asset)?.groupValues?.get(1)?.toIntOrNull()
+
+        internal fun isNewerUpdateVersion(current: String, latest: String): Boolean {
+            val installed = alphaSequence(current)
+            val available = alphaSequence(latest)
+            return if (installed != null) available != null && available > installed
+                else available == null && isNewerVersion(current, latest)
+        }
 
         internal fun isVivianReleaseUrl(url: String, tag: String): Boolean =
             RELEASE_TAG.matches(tag) && url == "$PUBLIC_REPO_RELEASES/$tag/vivian-$tag.apk"
@@ -407,15 +449,58 @@ class AppUpdater(
                 (uri.port == -1 || uri.port == 443) && uri.rawUserInfo == null && uri.rawFragment == null
         }.getOrDefault(false)
 
-        private fun isPublicRelease(release: AppReleaseInfo): Boolean =
-            isVivianReleaseUrl(release.downloadUrl, release.tagName) &&
-                release.assetName == "vivian-${release.tagName}.apk" &&
-                release.versionName == normalizeVersion(release.tagName) &&
-                release.sha256?.let(SHA256::matches) == true && release.sizeBytes in 1L..MAX_APK_BYTES
+        private fun isPublicRelease(release: AppReleaseInfo, currentVersion: String): Boolean {
+            if (!isNewerUpdateVersion(currentVersion, release.versionName) ||
+                release.sha256?.let(SHA256::matches) != true || release.sizeBytes !in 1L..MAX_APK_BYTES
+            ) return false
+            return if (alphaSequence(currentVersion) != null) {
+                val sequence = alphaAssetSequence(release.assetName) ?: return false
+                release.tagName == ALPHA_TAG && alphaSequence(release.versionName) == sequence &&
+                    release.downloadUrl == "$PUBLIC_REPO_RELEASES/$ALPHA_TAG/${release.assetName}"
+            } else {
+                isVivianReleaseUrl(release.downloadUrl, release.tagName) &&
+                    release.assetName == "vivian-${release.tagName}.apk" &&
+                    release.versionName == normalizeVersion(release.tagName)
+            }
+        }
+
+        private fun parseAlphaReleaseMetadata(rawJson: String): ParsedRelease? {
+            val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+            if (root.optString("tag_name") != ALPHA_TAG ||
+                root.opt("prerelease") != true || root.opt("draft") != false
+            ) return null
+            val assets = root.optJSONArray("assets") ?: JSONArray()
+            var latestSequence = 0
+            var latest: JSONObject? = null
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val sequence = alphaAssetSequence(asset.optString("name")) ?: continue
+                if (sequence > latestSequence) {
+                    latest = asset
+                    latestSequence = sequence
+                }
+            }
+            val versionName = if (latestSequence > 0) "$ALPHA_VERSION_PREFIX$latestSequence" else ""
+            val release = latest?.let { asset ->
+                val name = asset.optString("name")
+                val url = asset.optString("browser_download_url")
+                val size = asset.optLong("size", -1L)
+                val digest = asset.optString("digest").removePrefix("sha256:")
+                if (url == "$PUBLIC_REPO_RELEASES/$ALPHA_TAG/$name" &&
+                    size in 1L..MAX_APK_BYTES && asset.optString("digest").startsWith("sha256:") && SHA256.matches(digest)
+                ) AppReleaseInfo(ALPHA_TAG, versionName, root.optString("body").trim(), url, name, size, digest)
+                else null
+            }
+            // Don't silently fall back to an older APK if the newest asset's metadata is invalid.
+            return ParsedRelease(versionName, isDraft = false, isPrerelease = true, release = release)
+        }
+
+        internal fun matchesUpdateVersionNames(installed: String?, candidate: String?, expected: String): Boolean =
+            installed != null && candidate == expected && isNewerUpdateVersion(installed, expected)
 
         /** The OS checks again, but reject wrong-package or different-signer files before showing install. */
         @Suppress("DEPRECATION")
-        fun matchesInstalledPackage(context: Context, apk: File): Boolean = runCatching {
+        fun matchesInstalledPackage(context: Context, apk: File, expectedVersion: String): Boolean = runCatching {
             val pm = context.packageManager
             val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
             val installed = pm.getPackageInfo(context.packageName, flags)
@@ -425,6 +510,7 @@ class AppUpdater(
             val installedVersion = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
             val candidateVersion = if (Build.VERSION.SDK_INT >= 28) candidate.longVersionCode else candidate.versionCode.toLong()
             candidate.packageName == context.packageName && candidateVersion > installedVersion &&
+                matchesUpdateVersionNames(installed.versionName, candidate.versionName, expectedVersion) &&
                 !baseline.isNullOrEmpty() && !incoming.isNullOrEmpty() && baseline.toSet() == incoming.toSet()
         }.getOrDefault(false)
         const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L

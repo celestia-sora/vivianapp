@@ -1743,6 +1743,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
                 val apkFile = withContext(Dispatchers.IO) {
                     updater.downloadApk(
                         release = release,
+                        currentVersion = BuildConfig.VERSION_NAME,
                         updatesDir = updatesDir,
                         onProgress = { downloaded, total ->
                             val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
@@ -1813,7 +1814,7 @@ class VivianViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) {
                 traceUpdate("Vivian.UpdateInstall.preflight") {
                     val (release, apk) = resolve() ?: return@traceUpdate null
-                    val matches = AppUpdater.matchesInstalledPackage(app, apk)
+                    val matches = AppUpdater.matchesInstalledPackage(app, apk, release.versionName)
                     // If a device policy/PackageManager error prevents probing permission, stay closed.
                     val permission = matches && runCatching { AppUpdater.canRequestPackageInstalls(app) }.getOrDefault(false)
                     InstallValidation(release, apk, matches, permission)

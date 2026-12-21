@@ -89,6 +89,10 @@ class SettingsStore(context: Context) : UpdateMetadataStore {
         get() = prefs.getString(KEY_UPDATE_CACHED_JSON, null)
         set(value) = prefs.edit().putString(KEY_UPDATE_CACHED_JSON, value).apply()
 
+    override var updateMetadataEndpoint: String?
+        get() = prefs.getString(KEY_UPDATE_METADATA_ENDPOINT, null)
+        set(value) = prefs.edit().putString(KEY_UPDATE_METADATA_ENDPOINT, value).apply()
+
     override var pendingUpdateApkPath: String?
         get() = prefs.getString(KEY_PENDING_UPDATE_PATH, null)
         set(value) = prefs.edit().putString(KEY_PENDING_UPDATE_PATH, value).apply()
@@ -211,6 +215,7 @@ class SettingsStore(context: Context) : UpdateMetadataStore {
         private const val KEY_UPDATE_LAST_CHECK = "public_update_last_check_at"
         private const val KEY_UPDATE_BACKOFF = "public_update_rate_limited_until"
         private const val KEY_UPDATE_ETAG = "public_update_etag"
+        private const val KEY_UPDATE_METADATA_ENDPOINT = "public_update_metadata_endpoint"
         private const val KEY_UPDATE_CACHED_JSON = "public_update_cached_json"
         private const val KEY_PENDING_UPDATE_PATH = "pending_update_path"
         private const val KEY_PENDING_UPDATE_VERSION = "pending_update_version"
