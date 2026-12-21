@@ -22,7 +22,7 @@ class MorePanelMotionTest {
         assertEquals((card.width + panel.width) / 2, panel.width * midpoint.scaleX, .01f)
         assertEquals((card.top + panel.top) / 2, panel.top + midpoint.y, .01f)
         // When retraction reaches zero, the translated panel exactly covers the original card.
-        val closed = morePanelTransform(card, panel, -.01f)
+        val closed = morePanelTransform(card, panel, 0f)
         assertEquals(card.right, panel.left + closed.x + panel.width * closed.scaleX, .01f)
         assertEquals(card.bottom, panel.top + closed.y + panel.height * closed.scaleY, .01f)
     }

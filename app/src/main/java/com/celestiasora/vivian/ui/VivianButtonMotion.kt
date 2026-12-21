@@ -44,8 +44,9 @@ import kotlin.math.roundToInt
 internal class VivianControlPress(
     val interactions: MutableInteractionSource,
     val visual: Modifier,
-    private val activated: (HapticFeedbackType) -> Unit,
+    private val activated: (HapticFeedbackType?) -> Unit,
 ) {
+    fun bounce() = activated(null)
     fun activate(type: HapticFeedbackType = HapticFeedbackType.TextHandleMove) = activated(type)
 }
 
@@ -55,13 +56,14 @@ internal fun rememberVivianControlPress(
     scaleUp: Float = 1.09f,
 ): VivianControlPress {
     val motion = ValueAnimator.areAnimatorsEnabled()
+    val peak = physicalPressPeak(scaleUp)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     var pulse by remember { mutableIntStateOf(0) }
     val scale = remember { Animatable(1f) }
     val velocity = remember { floatArrayOf(0f) }
     var served by remember { mutableIntStateOf(0) }
-    LaunchedEffect(pressed, pulse, enabled, motion, scaleUp) {
+    LaunchedEffect(pressed, pulse, enabled, motion, peak) {
         if (!enabled || !motion) {
             served = pulse
             velocity[0] = 0f
@@ -69,13 +71,13 @@ internal fun rememberVivianControlPress(
         } else {
             val activated = !pressed && pulse != served
             if (activated) served = pulse
-            val speed = if (activated) tapReleaseVelocity(scale.value, scaleUp, velocity[0]) else velocity[0]
+            val speed = if (activated) tapReleaseVelocity(scale.value, peak, velocity[0]) else velocity[0]
             val spec = when {
                 pressed -> controlPressSpring
                 activated -> controlReleaseSpring
                 else -> controlCancelSpring
             }
-            scale.animateTo(if (pressed) scaleUp else 1f, spec, initialVelocity = speed) {
+            scale.animateTo(if (pressed) peak else 1f, spec, initialVelocity = speed) {
                 velocity[0] = this.velocity
             }
             velocity[0] = 0f
@@ -83,12 +85,12 @@ internal fun rememberVivianControlPress(
     }
     val haptic = LocalHapticFeedback.current
     val visual = Modifier.graphicsLayer {
-        val amount = if (motion && enabled) controlScale(scale.value, scaleUp) else 1f
+        val amount = if (motion && enabled) controlScale(scale.value, peak) else 1f
         scaleX = amount
         scaleY = amount
     }
     return VivianControlPress(source, visual) { type ->
-        haptic.performHapticFeedback(type)
+        if (type != null) haptic.performHapticFeedback(type)
         if (motion) pulse++
     }
 }
@@ -151,14 +153,34 @@ internal fun placeVivianMenu(source: Rect, menu: IntSize, host: IntSize, inset: 
 }
 
 internal fun vivianMenuBounds(from: Rect, to: Rect, fraction: Float): Rect {
-    val p = fraction.coerceIn(0f, 1f)
-    fun move(start: Float, end: Float) = start + (end - start) * p
+    if (!fraction.isFinite()) return from
+    // Within the main stroke follow the measured source exactly. Past either end, compress the
+    // residual into local, centre-anchored stretch, not a large fling beyond the screen.
+    if (fraction > 1f || fraction < 0f) {
+        val grow = fraction > 1f
+        val end = if (grow) to else from
+        val delta = if (grow) ((fraction - 1f) * .29f).coerceAtMost(.095f)
+            else (fraction * .60f).coerceAtLeast(-.18f)
+        val halfX = end.width * delta * .5f
+        val halfY = end.height * delta * .5f
+        return Rect(end.left - halfX, end.top - halfY, end.right + halfX, end.bottom + halfY)
+    }
+    fun move(start: Float, end: Float) = start + (end - start) * fraction
     return Rect(move(from.left, to.left), move(from.top, to.top), move(from.right, to.right), move(from.bottom, to.bottom))
 }
 
+/** Keep the popover inside its host on compact devices, even at the spring's first crest. */
+internal fun fittedMenuFrame(rect: Rect, viewport: IntSize): Rect {
+    val w = rect.width.coerceIn(0f, viewport.width.toFloat())
+    val h = rect.height.coerceIn(0f, viewport.height.toFloat())
+    val x = (rect.center.x - w * .5f).coerceIn(0f, viewport.width - w)
+    val y = (rect.center.y - h * .5f).coerceIn(0f, viewport.height - h)
+    return Rect(x, y, x + w, y + h)
+}
+
 /**
- * True source-to-surface morph, rather than animating a bottom sheet. Text is laid out once at
- * its final size; the fill/outline travel from and back to the source while only the text fades.
+ * True source-to-surface morph, rather than animating a bottom sheet. The content is measured once, then transformed with
+ * the elastic outline. No per-frame remeasurement or second, independently timed bounce.
  * Keep it in the existing window so pressing + does not move the composer by closing the IME.
  */
 @Composable
@@ -212,10 +234,10 @@ internal fun VivianSourceMenu(
         ) {
             val margin = 10.dp
             val density = LocalDensity.current
-            val size = IntSize(constraints.maxWidth, constraints.maxHeight)
+            val viewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
             val at = hostOrigin?.let { anchor.translate(Offset(-it.x, -it.y)) }
             val target = if (at == null || !ready) Rect.Zero else with(density) {
-                placeVivianMenu(at, measured, size, margin.toPx(), 7.dp.toPx())
+                placeVivianMenu(at, measured, viewportSize, margin.toPx(), 7.dp.toPx())
             }
             val opacityLimit = .35f
             val hiddenContent = !canActivate
@@ -224,11 +246,11 @@ internal fun VivianSourceMenu(
                 detectTapGestures { if (open) dismiss() }
             })
             if (at != null && ready) {
-                val tile = backdrop?.let { menuLensTile(at, target, size, it.overscan) }
+                val tile = backdrop?.let { menuLensTile(at, target, viewportSize, it.overscan) }
                 Canvas(Modifier.matchParentSize()) {
                     val p = if (motion) progress.value else if (open) 1f else 0f
-                    val rect = vivianMenuBounds(at, target, p)
-                    val r = minOf(at.width, at.height) / 2f + (22.dp.toPx() - minOf(at.width, at.height) / 2f) * p
+                    val rect = fittedMenuFrame(vivianMenuBounds(at, target, p), viewportSize)
+                    val r = minOf(at.width, at.height) / 2f + (22.dp.toPx() - minOf(at.width, at.height) / 2f) * p.coerceIn(0f, 1f)
                     val opacity = if (motion) (.11f + p * .89f).coerceIn(0f, 1f) else 1f
                     val root = hostOrigin
                     val glass = backdrop != null && tile != null && root != null && drawMenuLens(backdrop, root, tile, rect, r)
@@ -245,6 +267,14 @@ internal fun VivianSourceMenu(
                     .width(panelWidth).heightIn(max = panelHeight).onSizeChanged { measured = it }
                     .graphicsLayer {
                         val p = if (motion) progress.value else if (open) 1f else 0f
+                        if (ready && at != null && target.width > 0f && target.height > 0f) {
+                            val frame = fittedMenuFrame(vivianMenuBounds(at, target, p), viewportSize)
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                            scaleX = frame.width / target.width
+                            scaleY = frame.height / target.height
+                            translationX = frame.left - target.left
+                            translationY = frame.top - target.top
+                        }
                         alpha = if (ready) ((p - opacityLimit) / (1f - opacityLimit)).coerceIn(0f, 1f) else 0f
                     }
                     .then(if (hiddenContent) Modifier.clearAndSetSemantics { hideFromAccessibility() }

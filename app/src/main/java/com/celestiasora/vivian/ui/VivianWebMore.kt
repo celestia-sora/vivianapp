@@ -375,7 +375,7 @@ private fun MoreShortcut(
             .testTag("vivian-more-" + entry.id),
         propagateMinConstraints = true,
     ) {
-        val surface = press.visual.fillMaxWidth().background(fill, shape).border(if (focused) 2.dp else 1.dp, outline, shape)
+        val surface = press.visual.sourceLanding(entry.id).fillMaxWidth().background(fill, shape).border(if (focused) 2.dp else 1.dp, outline, shape)
         if (look == ShortcutLook.TILE) {
             Column(surface.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -503,7 +503,7 @@ private fun MoreRoundControl(
             focused -> Modifier.border(2.dp, palette.accent, CircleShape)
             else -> Modifier
         }
-        Box(press.visual.matchParentSize().then(styling), contentAlignment = Alignment.Center) {
+        Box(press.visual.sourceLanding(tag).matchParentSize().then(styling), contentAlignment = Alignment.Center) {
             WebIcon(glyph, palette.fg, Modifier.size(if (framed) 22.dp else 19.dp))
         }
     }

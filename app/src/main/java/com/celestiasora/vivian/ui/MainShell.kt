@@ -229,6 +229,8 @@ fun MainShell(
         val menuActive = state.screen == Screen.MENU && !isClosingFromMore && !historyOpen
         val menuSemantics = if (menuActive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
         Box(Modifier.fillMaxSize().then(menuSemantics)) {
+            val landing = if (isClosingFromMore) launch?.source?.let { MoreSourceLanding(it.id, reveal) } else null
+            androidx.compose.runtime.CompositionLocalProvider(LocalMoreSourceLanding provides landing) {
             VivianDockFrame(Screen.MENU, state.themeMode, { if (menuActive) vm.navigate(it) }) {
                 VivianWebMore(
                     themeMode = state.themeMode,
@@ -246,6 +248,7 @@ fun MainShell(
                     onDrawerFromMore = { showDrawer(it) },
                     onSourceMeasured = { moreSources[it.id] = it },
                 )
+            }
             }
         }
      }
@@ -290,7 +293,8 @@ fun MainShell(
                 if (isClosingFromMore) moreSources[it.id] ?: it else it
             }
             val panelSemantics = if (isClosingFromMore) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
-            MorePanelMotionSurface(source, { reveal.value }, Modifier.fillMaxSize().then(panelSemantics)) {
+            MorePanelMotionSurface(source, { reveal.value }, Modifier.fillMaxSize().then(panelSemantics),
+                landing = if (isClosingFromMore) reveal else null) {
             when (panelRoute) {
                 Screen.MENU -> Unit
 
