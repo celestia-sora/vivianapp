@@ -84,9 +84,6 @@ internal fun VivianWebSettingsHome(
     val about = webCopy("About Vivian", "เกี่ยวกับ Vivian", "Vivian について", "Vivian 정보", "关于 Vivian")
     val dark = webCopy("Dark mode", "โหมดมืด", "ダークモード", "다크 모드", "深色模式")
     val storage = webCopy("Storage", "พื้นที่จัดเก็บ", "ストレージ", "저장 공간", "存储空间")
-    val personality = webCopy(
-        "Personality & chat style", "บุคลิกและสไตล์การคุย", "性格と会話スタイル", "성격과 대화 스타일", "个性与聊天风格",
-    )
     val menuLabel = webCopy("Open menu", "เปิดเมนู", "メニューを開く", "메뉴 열기", "打开菜单")
     val callLabel = webCopy("Call Vivian", "โทรหา Vivian", "Vivian に電話", "Vivian에게 전화", "呼叫 Vivian")
     val headingText = tr("title.settings")
@@ -210,22 +207,15 @@ internal fun VivianWebSettingsHome(
                         }
                     }
                     item(SettingSection.Personality.name) {
-                        SettingsSection(personality, palette) {
-                            SettingsCaption(webCopy(
-                                "Tell Vivian how you'd like to chat.", "บอก Vivian ว่าอยากให้คุยกับคุณแบบไหน",
-                                "Vivian に好みの会話スタイルを伝えましょう。", "Vivian에게 원하는 대화 방식을 알려 주세요.", "告诉 Vivian 你喜欢怎样聊天。",
-                            ), palette)
-                            VivianSafeInput(
-                                draft, { if (it.length <= 2000) draft = it }, tr("set.instructions"),
-                                palette.fg, palette.muted, palette.border, palette.accent, palette.surface,
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PersonalityHeading(webCopy("Personality & chat style", "ปรับนิสัยและสไตล์การคุย", "性格と話し方", "성격과 대화 스타일", "个性与聊天风格"), palette)
+                            VivianSafeInput(draft, { if (it.length <= 2000) draft = it },
+                                tr("set.instructions"), palette.fg, palette.muted, palette.border, palette.accent, palette.surface,
                                 modifier = Modifier.fillMaxWidth(), fieldModifier = Modifier.testTag("vivian-personality-field"),
-                                singleLine = false, minLines = 3, style = webType(15, palette.fg),
-                            )
-                            Text("${draft.length} / 2000", Modifier.align(Alignment.End).padding(end = 5.dp), style = webType(12, palette.muted))
-                            SettingsRow(
-                                tr("save"), WebGlyph.Check, palette, expanded, onClick = { onSaveInstructions(draft) },
-                                enabled = !state.savingInstructions && draft.trim() != state.customInstructions.trim(),
-                            )
+                                singleLine = false, minLines = 3, style = webType(15, palette.fg))
+                            Text("${draft.length} / 2000", Modifier.align(Alignment.End), style = webType(12, palette.muted))
+                            PersonalitySaveRow(tr("save"), palette, { onSaveInstructions(draft) },
+                                enabled = !state.savingInstructions && draft.trim() != state.customInstructions.trim())
                         }
                     }
                     item(SettingSection.Account.name) {
@@ -272,6 +262,26 @@ private fun SettingsSection(title: String, palette: WebMobilePalette, content: @
         Text(title, Modifier.padding(horizontal = 14.dp).semantics { heading() },
             style = webType(15, palette.muted, FontWeight.SemiBold))
         content()
+    }
+}
+
+@Composable
+private fun PersonalityHeading(title: String, palette: WebMobilePalette) {
+    Text(title, Modifier.padding(start = 16.dp, top = 6.dp).semantics { heading() },
+        style = webType(16, palette.muted, FontWeight.Medium))
+}
+
+@Composable
+private fun PersonalitySaveRow(title: String, palette: WebMobilePalette, action: () -> Unit, enabled: Boolean) {
+    val shape = RoundedCornerShape(24.dp)
+    val haptic = rememberH()
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(palette.surface)
+        .border(1.dp, palette.border, shape)
+        .clickable(enabled = enabled, role = Role.Button) { haptic(H.Light); action() }
+        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(title, Modifier.weight(1f), style = webType(17, if (enabled) palette.fg else palette.muted, FontWeight.SemiBold))
+        WebIcon(WebGlyph.Chevron, palette.muted, Modifier.size(17.dp))
     }
 }
 
