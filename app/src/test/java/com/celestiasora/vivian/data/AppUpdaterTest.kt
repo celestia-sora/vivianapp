@@ -269,6 +269,71 @@ class AppUpdaterTest {
         assertFalse(AppUpdater.matchesUpdateVersionNames("1.2.0-alpha.9", "1.2.1", "1.2.1"))
     }
     @Test
+    fun rcSelectsHighestNumericBuildAndDoesNotReuseAlphaMetadata() {
+        val endpoint = alphaEndpoint.removeSuffix("Alpha") + "RC"
+        val downloads = alphaDownloads.removeSuffix("Alpha") + "RC"
+        fun asset(n: Int) = alphaAsset(n, url = "$downloads/vivianlab-rc.$n.apk").put("name", "vivianlab-rc.$n.apk")
+        val store = InMemoryUpdateStore().apply {
+            updateMetadataEndpoint = alphaEndpoint
+            updateEtag = "alpha-etag"
+            cachedReleaseJson = alphaJson(alphaAsset(99))
+            updateBackoffUntil = 100_000L
+        }
+        var body = alphaJson(asset(3), asset(10), asset(9), alphaAsset(99), tag = "RC")
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            assertEquals(endpoint, req.url.toString())
+            assertNull(req.header("Authorization"))
+            assertNull(req.header("Cookie"))
+            if (++requests == 2) {
+                assertEquals("rc-etag", req.header("If-None-Match"))
+                response(req, 304, "")
+            } else {
+                if (requests == 1) assertNull(req.header("If-None-Match"))
+                response(req, 200, body, "rc-etag")
+            }
+        }.build()
+        val updater = AppUpdater(store, apiClient = client)
+        val result = updater.checkForUpdate("2.0.0-rc.9", true, 1000L) as UpdateCheckResult.Available
+        assertEquals("2.0.0-rc.10", result.release.versionName)
+        assertEquals("$downloads/vivianlab-rc.10.apk", result.release.downloadUrl)
+        assertEquals(result, updater.checkForUpdate("2.0.0-rc.9", true, 1001L))
+        assertEquals(UpdateCheckResult.UpToDate, updater.checkForUpdate("2.0.0-rc.10", true, 1002L))
+        for (bad in listOf(alphaJson(asset(10)), alphaJson(asset(10), tag = "RC", draft = true),
+            alphaJson(asset(10), tag = "RC", prerelease = false),
+            alphaJson(asset(10).put("digest", "invalid"), asset(9), tag = "RC"),
+            alphaJson(alphaAsset(11), tag = "RC"))) {
+            body = bad
+            assertTrue(updater.checkForUpdate("2.0.0-rc.1", true, 1003L) is UpdateCheckResult.Error)
+        }
+    }
+
+    @Test
+    fun rcRecoveryAndInstallerRequireSameLaneAndExactArchiveVersion() {
+        val payload = "rc payload"
+        val sha = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray()).joinToString("") { "%02x".format(it) }
+        val name = "vivianlab-rc.2.apk"
+        val url = alphaDownloads.removeSuffix("Alpha") + "RC/$name"
+        val release = AppReleaseInfo("RC", "2.0.0-rc.2", "", url, name, payload.length.toLong(), sha)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            assertEquals(url, chain.request().url.toString())
+            response(chain.request(), 200, payload)
+        }.build()
+        val updater = AppUpdater(InMemoryUpdateStore(), downloadClient = client)
+        val cache = tempFolder.newFolder("rc")
+        for (other in listOf("1.2.0-alpha.4", "1.1.1")) {
+            assertFalse(AppUpdater.matchesUpdateVersionNames(other, release.versionName, release.versionName))
+            assertFalse(AppUpdater.matchesUpdateVersionNames("2.0.0-rc.1", other, other))
+            updater.downloadApk(release, cache, { _, _ -> }, currentVersion = "2.0.0-rc.1")
+            assertNotNull(updater.recoverPendingUpdate("2.0.0-rc.1", cache))
+            assertNull(updater.recoverPendingUpdate(other, cache))
+        }
+        assertFalse(AppUpdater.matchesUpdateVersionNames("2.0.0-rc.1", "2.0.0-rc.3", release.versionName))
+        assertTrue(AppUpdater.matchesUpdateVersionNames("2.0.0-rc.1", release.versionName, release.versionName))
+    }
+
+    @Test
     fun semverComparisonHandlesMultiDigitAndPrefixes() {
         assertTrue(AppUpdater.isNewerVersion("1.0.0", "v1.0.1"))
         assertTrue(AppUpdater.isNewerVersion("1.0.2", "v1.0.10"))
