@@ -35,4 +35,31 @@ class VivianWebMoreTest {
         assertEquals(listOf("plugins", "voice", "memories", "character"),
             webMoreVisible(rows, "", setOf("voice")).map { it.id })
     }
+
+    @Test fun menuElevatesPinnedWithoutDuplicationOrMovingPlugins() {
+        val data = rows + listOf(
+            WebMoreEntry("conversations", "Conversations", "chat"),
+            WebMoreEntry("personality", "Personality", "instructions"),
+            WebMoreEntry("scenes", "Scenes", "wallpaper"),
+            WebMoreEntry("status", "Status", "quota"),
+            WebMoreEntry("call", "Call Vivian", "call"),
+        )
+        val sections = moreSections(data, setOf("plugins", "character", "memories", "missing"))
+        assertEquals("plugins", sections.plugins?.id)
+        assertEquals(listOf("memories", "character"), sections.pinned.map { it.id })
+        assertEquals(listOf("voice", "personality", "scenes"), sections.customize.map { it.id })
+        assertEquals(listOf("conversations", "status", "call"), sections.account.map { it.id })
+        val rendered = listOfNotNull(sections.plugins) + sections.pinned + sections.customize + sections.account
+        assertEquals(data.size, rendered.size)
+        assertEquals(data.toSet(), rendered.toSet())
+    }
+
+    @Test fun menuColumnsUsePhoneAndWideSpaceWithoutTrappingLargeLabels() {
+        assertEquals(2, moreColumnCount(350f, 1f, isWide = false))
+        assertEquals(1, moreColumnCount(250f, 1f, isWide = false))
+        assertEquals(1, moreColumnCount(350f, 1.65f, isWide = false))
+        assertEquals(3, moreColumnCount(550f, 1f, isWide = true))
+        assertEquals(4, moreColumnCount(750f, 1f, isWide = true))
+        assertEquals(2, moreColumnCount(750f, 2f, isWide = true))
+    }
 }
