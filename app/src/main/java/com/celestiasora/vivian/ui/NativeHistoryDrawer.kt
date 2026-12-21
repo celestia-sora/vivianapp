@@ -2,11 +2,8 @@ package com.celestiasora.vivian.ui
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +28,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -62,9 +60,10 @@ internal fun NativeHistoryDrawer(
     hasMore: Boolean = false,
     loadingMore: Boolean = false,
     loadError: Boolean = false,
+    moreSource: MorePanelSource? = null,
 ) {
     BackHandler(enabled = visible, onBack = onDismiss)
-    val scrim by animateFloatAsState(if (visible) .48f else 0f, tween(190), label = "historyScrim")
+    val scrim by animateFloatAsState(if (visible) .48f else 0f, tween(if (visible) 190 else 240), label = "historyScrim")
     val close = tr("close")
     val heading = tr("conv.historyTitle")
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -73,11 +72,17 @@ internal fun NativeHistoryDrawer(
         val widthPx = with(LocalDensity.current) { width.toPx() }
         val drag = rememberHistoryDrawerDrag(visible, widthPx)
         val alpha = (scrim * (1f - drag.distancePx / widthPx.coerceAtLeast(1f))).coerceIn(0f, .48f)
-        if (alpha > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
+        if (visible || scrim > 0f) Box(Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = alpha))
+            .pointerInput(Unit) {
+                // Absorb taps in uncovered regions until the drawer is gone; its controls are above.
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            })
         if (visible) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth - width)
             .clickable(role = Role.Button, onClick = onDismiss).semantics { contentDescription = close })
-        AnimatedVisibility(visible, Modifier.align(Alignment.CenterStart),
-            enter = slideInHorizontally(tween(230)) { -it }, exit = slideOutHorizontally(tween(180)) { -it }) {
+        MoreDrawerMotion(visible, moreSource, width, Modifier.align(Alignment.CenterStart)) {
             val palette = webMobilePalette(state.themeMode)
             val context = LocalContext.current
             val dateFormat = remember(context) { DateFormat.getDateFormat(context) }

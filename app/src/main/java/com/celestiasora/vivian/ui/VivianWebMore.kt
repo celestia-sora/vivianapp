@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -95,6 +96,10 @@ internal fun VivianWebMore(
     onNavigate: (Screen) -> Unit,
     onPersonality: () -> Unit,
     onCall: (() -> Unit)? = null,
+    interactive: Boolean = true,
+    onPanelFromMore: ((Screen, Boolean, MorePanelSource?) -> Unit)? = null,
+    onDrawerFromMore: ((MorePanelSource?) -> Unit)? = null,
+    onSourceMeasured: ((MorePanelSource) -> Unit)? = null,
 ) {
     val palette = webMobilePalette(themeMode)
     val context = LocalContext.current
@@ -102,9 +107,14 @@ internal fun VivianWebMore(
     var pinned by remember(preferences) { mutableStateOf(preferences.getStringSet("pinned", emptySet()).orEmpty().toSet()) }
     var query by rememberSaveable { mutableStateOf("") }
     var afterPress by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val enabled = afterPress == null
+    val enabled = interactive && afterPress == null
+    val sources = remember { mutableMapOf<String, MorePanelSource>() }
+    fun recordSource(source: MorePanelSource) {
+        sources[source.id] = source
+        onSourceMeasured?.invoke(source)
+    }
     fun finishPress(press: VivianControlPress, action: () -> Unit) {
-        if (afterPress != null) return
+        if (!enabled) return
         press.activate()
         // Show just the tapped control's release beat before its destination replaces it.
         if (ValueAnimator.areAnimatorsEnabled()) afterPress = action else action()
@@ -117,7 +127,7 @@ internal fun VivianWebMore(
     }
 
     fun togglePin(id: String) {
-        if (afterPress != null) return
+        if (!enabled) return
         pinned = if (id in pinned) pinned - id else pinned + id
         preferences.edit().putStringSet("pinned", pinned.toSet()).apply()
     }
@@ -134,11 +144,23 @@ internal fun VivianWebMore(
     ) + if (onCall == null) emptyList() else listOf(
         WebMoreEntry("call", webCopy("Call Vivian", "โทรหา Vivian", "Vivian に通話", "Vivian에게 통화", "呼叫 Vivian"), "call live"),
     )
-    fun openShortcut(id: String) {
+    fun finishPanel(press: VivianControlPress, id: String, screen: Screen, personality: Boolean = false) {
+        if (!enabled) return
+        val launch = onPanelFromMore
+        if (launch == null) {
+            finishPress(press) { if (personality) onPersonality() else onNavigate(screen) }
+        } else {
+            // The source-to-panel transition is the release motion; do not add a second pause.
+            press.activate()
+            launch(screen, personality, sources[id])
+        }
+    }
+
+    fun openShortcut(id: String, press: VivianControlPress) {
         when (id) {
-            "personality" -> onPersonality()
-            "call" -> onCall?.invoke()
-            else -> onNavigate(moreScreens.getValue(id))
+            "personality" -> finishPanel(press, id, Screen.SETTINGS, personality = true)
+            "call" -> finishPress(press) { onCall?.invoke() }
+            else -> finishPanel(press, id, moreScreens.getValue(id))
         }
     }
 
@@ -170,7 +192,8 @@ internal fun VivianWebMore(
             pinLabel = if (entry.id == "plugins") null else if (isPinned) unpinLabel else pinLabel,
             pinnedLabel = pinnedLabel,
             subtitle = if (look == ShortcutLook.FEATURE) appsHint else null,
-            onActivate = { finishPress(it) { openShortcut(entry.id) } },
+            onActivate = { openShortcut(entry.id, it) },
+            onSourceMeasured = ::recordSource,
             onPin = { togglePin(entry.id) },
         )
     }
@@ -195,18 +218,24 @@ internal fun VivianWebMore(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MoreRoundControl(WebGlyph.Menu, menu, "vivian-more-drawer", palette, enabled) {
-                    finishPress(it, onOpenDrawer)
+                MoreRoundControl(WebGlyph.Menu, menu, "vivian-more-drawer", palette, enabled,
+                    onSourceMeasured = ::recordSource) { press ->
+                    if (onDrawerFromMore == null) finishPress(press, onOpenDrawer)
+                    else if (enabled) {
+                        press.activate()
+                        onDrawerFromMore(sources["vivian-more-drawer"])
+                    }
                 }
                 Text(tr("title.menu"), Modifier.weight(1f).semantics { heading() },
                     style = webType(27, palette.fg, FontWeight.SemiBold))
-                MoreRoundControl(WebGlyph.Settings, tr("title.settings"), "vivian-more-settings", palette, enabled) {
-                    finishPress(it) { onNavigate(Screen.SETTINGS) }
+                MoreRoundControl(WebGlyph.Settings, tr("title.settings"), "vivian-more-settings", palette, enabled,
+                    onSourceMeasured = ::recordSource) {
+                    finishPanel(it, "vivian-more-settings", Screen.SETTINGS)
                 }
             }
 
             // Keep the phone's search next to the thumb/dock; wide layouts have room for it by the title.
-            if (wide) MoreSearch(query, { query = it }, palette, enabled,
+            if (wide) MoreSearch(query, { query = it }, palette, enabled, interactive,
                 Modifier.padding(start = gutter, end = gutter, bottom = 2.dp).widthIn(max = 380.dp), ::finishPress)
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -271,7 +300,7 @@ internal fun VivianWebMore(
                 }
             }
 
-            if (!wide) MoreSearch(query, { query = it }, palette, enabled,
+            if (!wide) MoreSearch(query, { query = it }, palette, enabled, interactive,
                 Modifier.padding(start = gutter, end = gutter, top = 4.dp, bottom = 7.dp), ::finishPress)
         }
     }
@@ -300,6 +329,7 @@ private fun MoreShortcut(
     pinnedLabel: String,
     subtitle: String?,
     onActivate: (VivianControlPress) -> Unit,
+    onSourceMeasured: (MorePanelSource) -> Unit,
     onPin: () -> Unit,
 ) {
     val press = rememberVivianControlPress(scaleUp = if (look == ShortcutLook.TILE) 1.055f else 1.032f)
@@ -309,11 +339,14 @@ private fun MoreShortcut(
         press.activate(HapticFeedbackType.LongPress)
         onPin()
     }
-    val shape = RoundedCornerShape(when (look) {
+    val corner = when (look) {
         ShortcutLook.FEATURE -> 24.dp
         ShortcutLook.TILE -> 20.dp
         ShortcutLook.ROW -> 16.dp
-    })
+    }
+    val shape = RoundedCornerShape(corner)
+    val radiusPx = with(LocalDensity.current) { corner.toPx() }
+    val fill = if (look == ShortcutLook.TILE && pinned) palette.subtle else palette.surface
     val cardHeight = when (look) {
         ShortcutLook.FEATURE -> 76.dp
         ShortcutLook.TILE -> 90.dp
@@ -323,6 +356,7 @@ private fun MoreShortcut(
     val outline = if (pinned || focused) palette.accent else palette.border
     Box(
         Modifier.fillMaxWidth().heightIn(min = cardHeight)
+            .onGloballyPositioned { it.morePanelSource(entry.id, radiusPx, fill)?.let(onSourceMeasured) }
             .onPreviewKeyEvent { event ->
                 if (pinLabel != null && enabled && event.type == KeyEventType.KeyDown && event.key == Key.P &&
                     !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
@@ -341,9 +375,7 @@ private fun MoreShortcut(
             .testTag("vivian-more-" + entry.id),
         propagateMinConstraints = true,
     ) {
-        val surface = press.visual.fillMaxWidth().background(
-            if (look == ShortcutLook.TILE && pinned) palette.subtle else palette.surface, shape,
-        ).border(if (focused) 2.dp else 1.dp, outline, shape)
+        val surface = press.visual.fillMaxWidth().background(fill, shape).border(if (focused) 2.dp else 1.dp, outline, shape)
         if (look == ShortcutLook.TILE) {
             Column(surface.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -396,6 +428,7 @@ private fun MoreSearch(
     onQuery: (String) -> Unit,
     palette: WebMobilePalette,
     enabled: Boolean,
+    editing: Boolean,
     modifier: Modifier,
     finishPress: (VivianControlPress, () -> Unit) -> Unit,
 ) {
@@ -419,7 +452,7 @@ private fun MoreSearch(
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focusRequester)
                 .onFocusChanged { searchFocused = it.isFocused }.testTag("vivian-more-search")
                 .semantics { contentDescription = search },
-            singleLine = true, textStyle = webType(16, palette.fg), cursorBrush = SolidColor(palette.accent),
+            singleLine = true, enabled = editing, textStyle = webType(16, palette.fg), cursorBrush = SolidColor(palette.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             decorationBox = { field ->
@@ -449,12 +482,17 @@ private fun MoreRoundControl(
     palette: WebMobilePalette,
     enabled: Boolean,
     framed: Boolean = true,
+    onSourceMeasured: ((MorePanelSource) -> Unit)? = null,
     action: (VivianControlPress) -> Unit,
 ) {
     val press = rememberVivianControlPress()
     var focused by remember { mutableStateOf(false) }
+    val radius = with(LocalDensity.current) { 24.dp.toPx() }
+    val measure = if (onSourceMeasured == null) Modifier else Modifier.onGloballyPositioned {
+        it.morePanelSource(tag, radius, palette.surface)?.let(onSourceMeasured)
+    }
     Box(
-        Modifier.size(48.dp).semantics { contentDescription = label }.testTag(tag).onFocusChanged { focused = it.isFocused }
+        Modifier.size(48.dp).then(measure).semantics { contentDescription = label }.testTag(tag).onFocusChanged { focused = it.isFocused }
             .clickable(press.interactions, indication = null, enabled = enabled, role = Role.Button) { action(press) },
         contentAlignment = Alignment.Center,
     ) {

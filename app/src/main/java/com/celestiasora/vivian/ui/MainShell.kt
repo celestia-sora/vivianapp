@@ -1,7 +1,11 @@
 package com.celestiasora.vivian.ui
 
+import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -60,6 +64,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +80,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -130,6 +141,53 @@ fun MainShell(
     var snackbarJob by remember { mutableStateOf<Job?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
     var showPersonality by remember { mutableStateOf(false) }
+    var moreLaunch by remember { mutableStateOf<MorePanelLaunch?>(null) }
+    var drawerSource by remember { mutableStateOf<MorePanelSource?>(null) }
+    var lastPanel by remember { mutableStateOf<Screen?>(null) }
+    val moreSources = remember { mutableStateMapOf<String, MorePanelSource>() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    val launch = moreLaunch
+    val reveal = remember(launch) { Animatable(0f) }
+    var entered by remember(launch) { mutableStateOf(false) }
+    val hasMeasuredSource = animate && launch?.source != null
+    val isClosingFromMore = hasMeasuredSource && state.screen == Screen.MENU && entered && lastPanel == launch?.screen
+    val hasAnchoredPanel = hasMeasuredSource && (state.screen == launch?.screen || isClosingFromMore)
+    val panelRoute = if (isClosingFromMore) checkNotNull(launch).screen else state.screen
+    val stillOpening by remember(reveal) { derivedStateOf { reveal.value < .94f } }
+    val gatePanel = isClosingFromMore || hasAnchoredPanel && stillOpening
+
+    fun showDrawer(source: MorePanelSource? = null) {
+        drawerSource = source
+        historyOpen = true
+    }
+
+    fun closePanel(fallback: Screen) {
+        vm.navigate(if (launch?.screen == state.screen) Screen.MENU else fallback)
+    }
+
+    LaunchedEffect(launch, state.screen, animate) {
+        if (launch == null) return@LaunchedEffect
+        when (state.screen) {
+            launch.screen -> {
+                entered = true
+                if (hasMeasuredSource) reveal.animateTo(1f, tween(335, easing = morePanelOpenEasing))
+                else reveal.snapTo(1f)
+            }
+            Screen.MENU -> if (entered) {
+                if (hasMeasuredSource && lastPanel == launch.screen) {
+                    reveal.animateTo(0f, tween(255, easing = morePanelCloseEasing))
+                }
+                if (moreLaunch === launch) moreLaunch = null
+            }
+            Screen.CHAT, Screen.COMPANION -> if (moreLaunch === launch) moreLaunch = null
+            else -> if (entered) {
+                // Returning from a nested panel is not a fresh launch from More.
+                reveal.snapTo(1f)
+            }
+        }
+    }
     LaunchedEffect(historyOpen) { if (historyOpen) vm.refreshConversations() }
 
     LaunchedEffect(state.toast) {
@@ -141,6 +199,7 @@ fun MainShell(
     }
 
     LaunchedEffect(state.screen) {
+        if (state.screen !in setOf(Screen.CHAT, Screen.COMPANION, Screen.MENU)) lastPanel = state.screen
         when (state.screen) {
             Screen.CONVERSATIONS -> vm.refreshConversations()
             Screen.STATUS -> vm.checkCloudStatus()
@@ -149,7 +208,7 @@ fun MainShell(
     }
 
     BackHandler(enabled = state.screen != Screen.CHAT) {
-        vm.navigate(when (state.screen) {
+        closePanel(when (state.screen) {
             Screen.CHARACTER -> Screen.COMPANION
             Screen.PLUGINS -> Screen.SETTINGS
             Screen.MENU, Screen.COMPANION -> Screen.CHAT
@@ -165,49 +224,75 @@ fun MainShell(
     )
 
     Box(Modifier.fillMaxSize()) {
-     VivianDockFrame(state.screen, state.themeMode, vm::navigate) {
+     // Preserve the actual More grid instance under its destinations: no scroll, query, or tile jump
+     // when a full-height route (without a dock) opens and later retracts.
+     if (state.screen == Screen.MENU || launch != null) {
+        val menuActive = state.screen == Screen.MENU && !isClosingFromMore && !historyOpen
+        val menuSemantics = if (menuActive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+        Box(Modifier.fillMaxSize().then(menuSemantics)) {
+            VivianDockFrame(Screen.MENU, state.themeMode, { if (menuActive) vm.navigate(it) }) {
+                VivianWebMore(
+                    themeMode = state.themeMode,
+                    onOpenDrawer = { showDrawer() },
+                    onNavigate = vm::navigate,
+                    onPersonality = { showPersonality = true; vm.navigate(Screen.SETTINGS) },
+                    interactive = menuActive,
+                    onPanelFromMore = { screen, personality, source ->
+                        moreLaunch = MorePanelLaunch(screen, source, personality)
+                        showPersonality = personality
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        vm.navigate(screen)
+                    },
+                    onDrawerFromMore = { showDrawer(it) },
+                    onSourceMeasured = { moreSources[it.id] = it },
+                )
+            }
+        }
+     }
+     if (state.screen != Screen.MENU || isClosingFromMore) {
+     VivianDockFrame(panelRoute, state.themeMode, { if (!gatePanel) vm.navigate(it) }) {
       Box(Modifier.fillMaxSize()) {
         if (state.screen == Screen.COMPANION) VivianCompanionHost(
             vm = vm,
             state = state,
-            onOpenMenu = { historyOpen = true },
+            onOpenMenu = { showDrawer() },
             onSendFromCompanion = vm::sendFromCompanion,
             scene = background,
             onOpenCharacter = { vm.navigate(Screen.CHARACTER) },
         ) else if (state.screen == Screen.CHAT) NativeTextChat(
-            vm = vm, state = state, onOpenMenu = { historyOpen = true }, drawerSwipeEnabled = !historyOpen,
+            vm = vm, state = state, onOpenMenu = { showDrawer() }, drawerSwipeEnabled = !historyOpen,
         )
 
-        else if (state.screen == Screen.MENU) VivianWebMore(
-            onOpenDrawer = { historyOpen = true },
-            themeMode = state.themeMode,
-            onNavigate = { showPersonality = false; vm.navigate(it) },
-            onPersonality = { showPersonality = true; vm.navigate(Screen.SETTINGS) },
-        )
 
         if (animatedDim > 0f) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = animatedDim))
-                    .then(if (showPanel) Modifier.clickable(
+                    .then(if (showPanel && !hasAnchoredPanel) Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { vm.navigate(Screen.MENU) },
+                        onClick = { closePanel(Screen.MENU) },
                     ) else Modifier)
             )
         }
 
         androidx.compose.animation.AnimatedVisibility(
-            visible = showPanel,
-            enter = scaleIn(
+            visible = showPanel || isClosingFromMore,
+            enter = if (hasAnchoredPanel || !animate) EnterTransition.None else scaleIn(
                 spring(0.7f, 500f),
                 initialScale = 0.85f,
                 transformOrigin = TransformOrigin(0.5f, 1f)
             ) + fadeIn(),
-            exit = scaleOut(targetScale = 0.9f) + fadeOut(),
+            exit = if (hasAnchoredPanel || !animate) ExitTransition.None else scaleOut(targetScale = 0.9f) + fadeOut(),
         ) {
-            when (state.screen) {
+            val source = launch?.source?.takeIf { hasAnchoredPanel }?.let {
+                if (isClosingFromMore) moreSources[it.id] ?: it else it
+            }
+            val panelSemantics = if (isClosingFromMore) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
+            MorePanelMotionSurface(source, { reveal.value }, Modifier.fillMaxSize().then(panelSemantics)) {
+            when (panelRoute) {
                 Screen.MENU -> Unit
 
                 Screen.CONVERSATIONS -> VivianConversationsPanel(
@@ -216,12 +301,12 @@ fun MainShell(
                         if (state.previewConversationId != null) {
                             vm.dismissPreview()
                         } else {
-                            vm.navigate(Screen.MENU)
+                            closePanel(Screen.MENU)
                         }
                     },
                     onClose = {
                         vm.dismissPreview()
-                        vm.navigate(Screen.CHAT)
+                        closePanel(Screen.CHAT)
                     },
                     onNew = {
                         vm.dismissPreview()
@@ -239,8 +324,8 @@ fun MainShell(
                 Screen.MEMORY -> PanelSurface {
                     MemoryScreen(
                         state = state,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
+                        onBack = { closePanel(Screen.MENU) },
+                        onClose = { closePanel(Screen.CHAT) },
                         onRefresh = vm::refreshMemories,
                         onSave = vm::saveMemory,
                         onDelete = vm::deleteMemory,
@@ -253,8 +338,8 @@ fun MainShell(
                     ScenesScreen(
                         state = state,
                         background = background,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
+                        onBack = { closePanel(Screen.MENU) },
+                        onClose = { closePanel(Screen.CHAT) },
                         onRefresh = vm::refreshScenes,
                         onSelect = vm::selectScene,
                         onAddFromUrl = vm::addSceneFromUrl,
@@ -268,8 +353,8 @@ fun MainShell(
                 Screen.CHARACTER -> PanelSurface {
                     CharacterScreen(
                         state = state,
-                        onBack = { vm.navigate(Screen.COMPANION) },
-                        onClose = { vm.navigate(Screen.COMPANION) },
+                        onBack = { closePanel(Screen.COMPANION) },
+                        onClose = { closePanel(Screen.COMPANION) },
                         onRefreshModels = vm::refreshModels,
                         onSyncModel = vm::syncModel,
                         onSelectModel = vm::selectModel,
@@ -288,8 +373,8 @@ fun MainShell(
                 Screen.VOICE -> PanelSurface {
                     VoiceScreen(
                         state = state,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
+                        onBack = { closePanel(Screen.MENU) },
+                        onClose = { closePanel(Screen.CHAT) },
                         onLanguage = vm::setLanguage,
                         onMuted = vm::setMuted,
                     )
@@ -298,15 +383,15 @@ fun MainShell(
                 Screen.STATUS -> PanelSurface {
                     StatusScreen(
                         state = state,
-                        onBack = { vm.navigate(Screen.MENU) },
-                        onClose = { vm.navigate(Screen.CHAT) },
+                        onBack = { closePanel(Screen.MENU) },
+                        onClose = { closePanel(Screen.CHAT) },
                     )
                 }
 
                 Screen.SETTINGS -> VivianWebSettingsHome(
                     state = state,
-                    onBack = { showPersonality = false; vm.navigate(Screen.MENU) },
-                    onOpenDrawer = { historyOpen = true },
+                    onBack = { showPersonality = false; closePanel(Screen.MENU) },
+                    onOpenDrawer = { showDrawer() },
                     onThemeChange = vm::setTheme,
                     onReplyLanguage = vm::setLanguage,
                     onPlugins = { vm.navigate(Screen.PLUGINS) },
@@ -315,29 +400,38 @@ fun MainShell(
                     onSaveInstructions = vm::saveInstructions,
                     onReset = vm::resetVivian,
                     onSignOut = vm::signOut,
-                    openPersonality = showPersonality,
+                    openPersonality = if (isClosingFromMore) launch?.personality == true else showPersonality,
                     onNavigatePanel = vm::navigate,
                 )
 
-                Screen.PLUGINS -> NativePluginsScreen(state.token, state.themeMode, onBack = { vm.navigate(Screen.SETTINGS) })
+                Screen.PLUGINS -> NativePluginsScreen(state.token, state.themeMode, onBack = { closePanel(Screen.SETTINGS) })
                 Screen.CHAT, Screen.COMPANION -> Unit
             }
+            }
         }
-
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
       }
-
      }
+     if (gatePanel) {
+         // The shrinking content is still drawn but its actions and the revealed menu must not
+         // receive the same touch. Keep this fence separate from the draw-only fade.
+         Box(Modifier.matchParentSize().pointerInput(Unit) {
+             awaitPointerEventScope {
+                 while (true) awaitPointerEvent().changes.forEach { it.consume() }
+             }
+         })
+     }
+     }
+
+     SnackbarHost(
+        hostState = snackbar,
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+     )
      NativeHistoryDrawer(visible = historyOpen, state = state, onDismiss = { historyOpen = false },
          onNavigate = vm::navigate, onNew = vm::newConversation, onOpen = vm::openConversation,
          onRefresh = vm::refreshConversations, onLoadMore = vm::loadMoreConversations,
-         hasMore = state.conversationsHasMore, loadingMore = state.loadingMoreConversations, loadError = state.conversationLoadError)
+         hasMore = state.conversationsHasMore, loadingMore = state.loadingMoreConversations, loadError = state.conversationLoadError,
+         moreSource = drawerSource)
     }
 }
 
