@@ -49,8 +49,8 @@ android {
         applicationId = if (runPreview) "com.celestiasora.vivian.preview" else "com.celestiasora.vivian"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.2.0-alpha.2"
+        versionCode = 6
+        versionName = "1.2.0-alpha.3"
     }
 
     buildFeatures {
