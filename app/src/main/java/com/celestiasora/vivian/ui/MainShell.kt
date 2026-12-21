@@ -61,7 +61,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -462,7 +461,7 @@ private fun MenuPanel(
                     .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(13.dp))
                     .background(Color(0xFFE0D6FF))
-                    .clickable(onClick = onNewConversation)
+                    .springClick(onClick = onNewConversation)
                     .padding(horizontal = 11.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -503,7 +502,7 @@ private fun MenuItem(
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0x66FFFFFF))
             .border(1.dp, Color(0x1F241329), RoundedCornerShape(14.dp))
-            .clickable { onNavigate(target) }
+            .springClick { onNavigate(target) }
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

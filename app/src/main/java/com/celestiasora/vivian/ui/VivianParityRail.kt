@@ -6,8 +6,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,15 +80,13 @@ internal fun VivianParityRail(active: Screen, theme: ThemeMode, navigate: (Scree
             Box(Modifier.offset(x=(puck.value*80f).dp).size(width=66.dp,height=44.dp).background(selectedBackground,CircleShape))
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 for ((i, screen) in primaryScreens.withIndex()) {
-                    val interactions=remember { MutableInteractionSource() }
-                    val pressed by interactions.collectIsPressedAsState()
-                    val scale=if (pressed && android.animation.ValueAnimator.areAnimatorsEnabled()) .91f else 1f
+                    val press = rememberVivianControlPress()
                     Box(Modifier.size(width=66.dp,height=44.dp).selectable(
-                        selected=i==index, role=Role.Tab, interactionSource=interactions, indication=null,
-                        onClick={ if(i!=index){view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);navigate(screen)} }
+                        selected=i==index, role=Role.Tab, interactionSource=press.interactions, indication=null,
+                        onClick={ press.bounce(); if(i!=index){view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);navigate(screen)} }
                     ).semantics { contentDescription=labels[i] },contentAlignment=Alignment.Center) {
                         VivianNavGlyph(i,if(i==index) tint else subdued, if(i==index) 2.35f else 1.85f,
-                            Modifier.size(25.dp).graphicsLayer { scaleX=scale;scaleY=scale })
+                            Modifier.size(25.dp).then(press.visual))
                     }
                 }
             }

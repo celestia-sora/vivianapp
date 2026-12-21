@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -165,7 +164,7 @@ internal fun VivianTouchDock(
         val label = tabLabels.getOrNull(index) ?: tab.name
         Column(
             Modifier.size(cellWidth, cellHeight).clip(CircleShape).testTag("vivian-dock-${tab.name.lowercase()}")
-                .selectable(selected = tab == active, role = Role.Tab, onClick = { navigate(index) })
+                .springSelect(selected = tab == active, role = Role.Tab, onClick = { navigate(index) })
                 .semantics { contentDescription = label },
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,

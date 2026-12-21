@@ -2,7 +2,6 @@ package com.celestiasora.vivian.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -55,9 +54,9 @@ internal fun webType(size: Int, tint: Color, weight: FontWeight = FontWeight.Nor
 @Composable
 internal fun WebRoundControl(glyph: WebGlyph, label: String, palette: WebMobilePalette, action: () -> Unit) {
     val haptic = rememberH()
-    Box(Modifier.size(48.dp).shadow(if (palette.dark) 0.dp else 2.dp, CircleShape)
+    Box(Modifier.size(48.dp).springClick(role = Role.Button) { haptic(H.Light); action() }
+        .shadow(if (palette.dark) 0.dp else 2.dp, CircleShape)
         .clip(CircleShape).background(palette.surface).border(1.dp, palette.border, CircleShape)
-        .clickable(role = Role.Button) { haptic(H.Light); action() }
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         WebIcon(glyph, palette.fg)
     }

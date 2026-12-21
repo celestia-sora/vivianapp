@@ -12,7 +12,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -336,7 +334,7 @@ fun CircleControl(
             .clip(CircleShape)
             .background(fill)
             .border(1.dp, BorderInkSoft, CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .springClick(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -415,7 +413,7 @@ fun VivianTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                SpringIconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = tr("back"),
@@ -483,7 +481,7 @@ fun PanelHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+            SpringIconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = tr("back"),
@@ -522,7 +520,7 @@ fun PanelHeader(
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(Color(0x14241329))
-                    .clickable(onClick = onClose),
+                    .springClick(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -708,7 +706,7 @@ fun WebOption(
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0x73FFFFFF))
             .border(1.dp, Color(0x26241329), RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .springClick(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -753,7 +751,7 @@ fun WebButton(
                 if (primary) Color.Transparent else Color(0x33241329),
                 RoundedCornerShape(14.dp),
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .springClick(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {

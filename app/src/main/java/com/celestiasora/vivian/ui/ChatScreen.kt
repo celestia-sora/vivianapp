@@ -23,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -289,7 +288,7 @@ fun ChatScreen(
 
         if (liveCamera) {
             Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)
-                .clip(CircleShape).background(Color(0xAA17131D)).clickable { liveCamera = false }
+                .clip(CircleShape).background(Color(0xAA17131D)).springClick { liveCamera = false }
                 .padding(horizontal = 14.dp, vertical = 9.dp)) {
                 Text("×", color = Color.White, fontSize = 22.sp)
             }
@@ -317,7 +316,7 @@ fun ChatScreen(
                 .statusBarsPadding()
                 .padding(start = 23.dp, top = 22.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onMenu)
+                .springClick(onClick = onMenu)
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -344,7 +343,7 @@ fun ChatScreen(
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xEBFFEBF2))
                     .border(1.dp, Color(0x8CD184A0), RoundedCornerShape(999.dp))
-                    .clickable {
+                    .springClick {
                         if (state.lastFailedText != null) onRetry() else onDismissError()
                     }
                     .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -438,7 +437,7 @@ fun ChatScreen(
                         Modifier
                             .size(24.dp)
                             .clip(CircleShape)
-                            .clickable { micMessage = null },
+                            .springClick { micMessage = null },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Close, null, tint = InkSoft, modifier = Modifier.size(13.dp))
@@ -476,7 +475,7 @@ fun ChatScreen(
                             .size(20.dp)
                             .clip(CircleShape)
                             .background(Color(0xFFE0D6FF))
-                            .clickable(onClick = onClearAttachment),
+                            .springClick(onClick = onClearAttachment),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("×", style = TextStyle(fontSize = 13.sp, color = Ink))
@@ -663,13 +662,7 @@ private fun AppleGlassButton(
     scaleMultiplier: Float = 1f,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
-        label = "pressScale"
-    )
+    val press = rememberVivianControlPress()
 
     val shape = RoundedCornerShape(15.dp)
 
@@ -677,10 +670,11 @@ private fun AppleGlassButton(
         modifier = Modifier
             .size(48.dp)
             .graphicsLayer {
-                val totalScale = pressScale * scaleMultiplier
+                val totalScale = scaleMultiplier
                 scaleX = totalScale
                 scaleY = totalScale
             }
+            .then(press.visual)
             .shadow(
                 elevation = if (active) 8.dp else 2.dp,
                 shape = shape,
@@ -715,9 +709,9 @@ private fun AppleGlassButton(
                 shape = shape
             )
             .clickable(
-                interactionSource = interactionSource,
+                interactionSource = press.interactions,
                 indication = null,
-                onClick = onClick
+                onClick = { press.bounce(); onClick() }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -818,7 +812,7 @@ private fun ComposerPill(
                 .clip(CircleShape)
                 .background(if (canSend) Color(0xFF22E5F0).copy(alpha = 0.25f) else Color(0x40FFFFFF))
                 .border(1.dp, Color(0x26241329), CircleShape)
-                .clickable(enabled = canSend, onClick = onSend),
+                .springClick(enabled = canSend, onClick = onSend),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

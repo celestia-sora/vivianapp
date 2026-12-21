@@ -1,7 +1,6 @@
 package com.celestiasora.vivian.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,10 +36,8 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +75,7 @@ internal fun NativePrimaryNavigation(active: Screen, theme: ThemeMode, navigate:
             Box(Modifier.size(width=74.dp,height=48.dp).clip(CircleShape)
                 .background(if(selected) palette.active else Color.Transparent)
                 .semantics { this.selected = selected }
-                .clickable(role=Role.Tab,onClick={navigate(entry.screen)}),contentAlignment=Alignment.Center) {
+                .springClick(role=Role.Tab,onClick={navigate(entry.screen)}),contentAlignment=Alignment.Center) {
                 Icon(entry.icon,contentDescription=entry.label,tint=if(selected) palette.accent else palette.text,modifier=Modifier.size(25.dp))
             }
         }
@@ -103,20 +100,21 @@ internal fun NativeMore(
     )
     Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=15.dp,vertical=8.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            IconButton(onClick=onClose) { Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription="Chat", tint=palette.text) }
+            SpringIconButton(onClick=onClose) { Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription="Chat", tint=palette.text) }
             Text("More",fontWeight=FontWeight.SemiBold,fontSize=21.sp,color=palette.text)
-            IconButton(onClick={onNavigate(Screen.SETTINGS)}) { Icon(Icons.Rounded.Settings,contentDescription=tr("title.settings"),tint=palette.text) }
+            SpringIconButton(onClick={onNavigate(Screen.SETTINGS)}) { Icon(Icons.Rounded.Settings,contentDescription=tr("title.settings"),tint=palette.text) }
         }
         LazyVerticalGrid(columns=GridCells.Adaptive(140.dp),contentPadding=PaddingValues(16.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             item(span={GridItemSpan(maxLineSpan)}) {
-                TextButton(onClick=onNewConversation) {
+                SpringTextButton(onClick=onNewConversation) {
                     Icon(Icons.Rounded.Add,null,tint=palette.accent)
                     Text(tr("menu.newChat"),modifier=Modifier.padding(start=6.dp),color=palette.accent)
                 }
             }
             items(cards,key={it.screen.name}) { card ->
-                Card(onClick={onNavigate(card.screen)},shape=RoundedCornerShape(24.dp),
+                val cardPress=rememberVivianControlPress()
+                Card(interactionSource=cardPress.interactions, modifier=cardPress.visual, onClick={cardPress.bounce();onNavigate(card.screen)},shape=RoundedCornerShape(24.dp),
                     colors=CardDefaults.cardColors(containerColor=palette.card,contentColor=palette.text)) {
                     Column(Modifier.fillMaxWidth().height(99.dp).padding(14.dp),verticalArrangement=Arrangement.SpaceBetween) {
                         Text(card.label,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,maxLines=2)

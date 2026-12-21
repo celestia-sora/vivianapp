@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -220,7 +218,7 @@ fun LoginScreen(
                             text = if (visible) tr("login.hide") else tr("login.show"),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { visible = !visible }
+                                .springClick { visible = !visible }
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkMuted),
                         )
@@ -245,7 +243,7 @@ fun LoginScreen(
                         .height(52.dp)
                         .clip(RoundedCornerShape(17.dp))
                         .background(Ink)
-                        .clickable(enabled = !state.signingIn, onClick = submit),
+                        .springClick(enabled = !state.signingIn, onClick = submit),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.signingIn) {
@@ -296,7 +294,7 @@ fun LoginScreen(
                         .clip(RoundedCornerShape(17.dp))
                         .background(Brush.linearGradient(listOf(Color.White, Color(0xFFF5EEFB))))
                         .border(1.dp, Color.White, RoundedCornerShape(17.dp))
-                        .clickable {
+                        .springClick {
                             onDismissError()
                             googleOpened = true
                             val url = "${state.authUrl.trimEnd('/')}/auth/google/start?platform=android"
@@ -339,7 +337,7 @@ fun LoginScreen(
                     text = tr("login.haveToken"),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { tokenDialog = true }
+                        .springClick { tokenDialog = true }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = InkMuted),
                 )
@@ -348,7 +346,7 @@ fun LoginScreen(
                     text = if (helpExpanded) tr("login.hideHelp") else tr("login.help"),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { helpExpanded = !helpExpanded }
+                        .springClick { helpExpanded = !helpExpanded }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
                 )
@@ -501,7 +499,7 @@ private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
                 if (selected) Color(0x80B98AD6) else Color(0x26241329),
                 RoundedCornerShape(999.dp),
             )
-            .clickable(onClick = onClick)
+            .springClick(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -581,12 +579,12 @@ private fun TokenDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank()) {
+            SpringTextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank()) {
                 Text(tr("login.signIn"), color = AccentDeep)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            SpringTextButton(onClick = onDismiss) {
                 Text(tr("cancel"), color = InkSoft)
             }
         },

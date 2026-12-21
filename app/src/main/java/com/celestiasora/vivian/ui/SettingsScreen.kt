@@ -2,7 +2,6 @@ package com.celestiasora.vivian.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,15 +32,12 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -261,7 +256,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsIcon(icon: ImageVector, description: String, colors: SettingsColors, action: () -> Unit) {
-    IconButton(onClick = action, modifier = Modifier.size(44.dp).background(colors.row, CircleShape).border(1.dp, colors.border, CircleShape)) {
+    SpringIconButton(onClick = action, modifier = Modifier.size(44.dp).background(colors.row, CircleShape).border(1.dp, colors.border, CircleShape)) {
         Icon(icon, description, tint = colors.foreground)
     }
 }
@@ -292,7 +287,7 @@ private fun SettingsRow(
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RowShape).background(colors.row)
             .border(1.dp, colors.border, RowShape)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.springClick(role = Role.Button, onClick = onClick) else Modifier)
             .padding(start = 15.dp, end = 13.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -310,7 +305,7 @@ private fun SettingsToggle(
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RowShape).background(colors.row)
-            .border(1.dp, colors.border, RowShape).toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .border(1.dp, colors.border, RowShape).springToggle(checked, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -335,7 +330,7 @@ private fun LanguageMenu(
     Box {
         Row(
             Modifier.heightIn(min = 44.dp).clip(ControlShape).background(colors.popup)
-                .border(1.dp, colors.border, ControlShape).clickable(role = Role.Button) { expanded = true }
+                .border(1.dp, colors.border, ControlShape).springClick(role = Role.Button) { expanded = true }
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -346,7 +341,7 @@ private fun LanguageMenu(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = colors.popup, shape = ControlShape) {
             options.forEach { (key, label) ->
-                DropdownMenuItem(
+                SpringMenuItem(
                     text = { Text(label, style = TextStyle(color = colors.foreground, fontFamily = font, fontSize = 15.sp)) },
                     onClick = { expanded = false; onSelect(key) },
                     trailingIcon = if (key == selected) ({ Icon(Icons.Rounded.Check, null, tint = colors.foreground) }) else null,
@@ -376,7 +371,7 @@ private fun SettingsEditor(
             ),
         )
         if (!singleLine) Text(text.length.toString() + " / 2000", style = TextStyle(color = colors.muted, fontFamily = font, fontSize = 12.sp))
-        TextButton(onClick = onSave, enabled = enabled, modifier = Modifier.align(Alignment.End)) {
+        SpringTextButton(onClick = onSave, enabled = enabled, modifier = Modifier.align(Alignment.End)) {
             Text(tr("save"), color = if (enabled) colors.foreground else colors.muted, fontFamily = font)
         }
     }
@@ -391,8 +386,8 @@ private fun SettingsDialog(
         onDismissRequest = dismiss, shape = RowShape, containerColor = colors.popup,
         title = { Text(title, color = colors.foreground, fontFamily = font) },
         text = { Text(body, color = colors.muted, fontFamily = font) },
-        confirmButton = { TextButton(confirm) { Text(action, color = colors.danger, fontFamily = font) } },
-        dismissButton = { TextButton(dismiss) { Text(tr("cancel"), color = colors.foreground, fontFamily = font) } },
+        confirmButton = { SpringTextButton(confirm) { Text(action, color = colors.danger, fontFamily = font) } },
+        dismissButton = { SpringTextButton(dismiss) { Text(tr("cancel"), color = colors.foreground, fontFamily = font) } },
     )
 }
 

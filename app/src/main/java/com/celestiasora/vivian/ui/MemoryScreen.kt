@@ -2,7 +2,6 @@ package com.celestiasora.vivian.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -126,7 +125,7 @@ private fun SummaryPanel(state: AppState, palette: WebMobilePalette, onGenerate:
             else -> {
                 val shape = RoundedCornerShape(15.dp)
                 Text(current, Modifier.fillMaxWidth().clip(shape).background(palette.subtle)
-                    .clickable(role = Role.Button) {
+                    .springClick(role = Role.Button) {
                         feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onEdit()
                     }.padding(12.dp), style = webType(14, palette.fg))

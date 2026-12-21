@@ -28,7 +28,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,11 +58,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -376,7 +373,7 @@ internal fun NativeChatContent(
                             if (state.lastFailedText != null) {
                                 Box(
                                     Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 44.dp).clip(CircleShape)
-                                        .clickable(enabled = !state.sending, onClick = { feedback(); actions.retry() })
+                                        .springClick(enabled = !state.sending, onClick = { feedback(); actions.retry() })
                                         .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -384,7 +381,7 @@ internal fun NativeChatContent(
                                 }
                             }
                         }
-                        IconButton(onClick = { micError = false; actions.clearError() }) {
+                        SpringIconButton(onClick = { micError = false; actions.clearError() }) {
                             ChatGlyph(WebGlyph.Close, uiText("Dismiss error", "ปิดข้อความผิดพลาด", "エラーを閉じる", "오류 닫기", "关闭错误"), tint = tones.muted)
                         }
                     }
@@ -402,7 +399,7 @@ internal fun NativeChatContent(
                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
                     )
                     Text(tr("chat.attached"), Modifier.padding(start = 9.dp).weight(1f), color = tones.muted, style = MaterialTheme.typography.bodySmall)
-                    IconButton(onClick = { feedback(); actions.clearAttachment() }, enabled = !preparing) {
+                    SpringIconButton(onClick = { feedback(); actions.clearAttachment() }, enabled = !preparing) {
                         ChatGlyph(WebGlyph.Close, uiText("Remove photo", "เอารูปออก", "写真を削除", "사진 제거", "移除照片"), tint = tones.text)
                     }
                 }
@@ -423,7 +420,7 @@ internal fun NativeChatContent(
                 Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(shape).background(tones.surface).border(1.dp, tones.border, shape).padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                SpringIconButton(
                     enabled = canUseInput && !preparing,
                     modifier = Modifier.size(44.dp),
                     onClick = { feedback(); pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -452,11 +449,11 @@ internal fun NativeChatContent(
                     },
                 )
                 if (state.recording) {
-                    IconButton(onClick = { feedback(); actions.stopRecording() }, modifier = Modifier.size(44.dp)) {
+                    SpringIconButton(onClick = { feedback(); actions.stopRecording() }, modifier = Modifier.size(44.dp)) {
                         ChatGlyph(WebGlyph.Stop, tr("chat.stop"), tint = tones.error)
                     }
                 } else {
-                    IconButton(
+                    SpringIconButton(
                         modifier = Modifier.size(44.dp),
                         enabled = canUseInput && !preparing,
                         onClick = {
@@ -469,7 +466,7 @@ internal fun NativeChatContent(
                     ) { ChatGlyph(WebGlyph.Mic, tr("chat.mic"), tint = if (canUseInput && !preparing) tones.text else tones.muted) }
                 }
                 if (state.input.isNotBlank() || state.attachment != null) {
-                    IconButton(onClick = { send() }, modifier = Modifier.size(48.dp), enabled = canSend) {
+                    SpringIconButton(onClick = { send() }, modifier = Modifier.size(48.dp), enabled = canSend) {
                         Surface(Modifier.size(36.dp), CircleShape, color = if (canSend) tones.action else tones.incoming,
                             contentColor = if (canSend) tones.onAction else tones.muted) {
                             Box(contentAlignment = Alignment.Center) {
@@ -491,9 +488,8 @@ internal fun NativeChatContent(
 }
 @Composable
 private fun ChatHeaderAction(action: () -> Unit, tones: ChatTones, modifier: Modifier, icon: @Composable () -> Unit) {
-    Surface(modifier, CircleShape, color = tones.surface, contentColor = tones.text) {
-        IconButton(onClick = action, modifier = Modifier.size(48.dp).border(1.dp, tones.border, CircleShape), content = icon)
-    }
+    SpringIconButton(onClick = action, modifier = modifier.size(48.dp)
+        .background(tones.surface, CircleShape).border(1.dp, tones.border, CircleShape), content = icon)
 }
 
 @Composable

@@ -2,13 +2,10 @@ package com.celestiasora.vivian.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -293,9 +290,9 @@ private fun PersonalityHeading(title: String, palette: WebMobilePalette) {
 private fun PersonalitySaveRow(title: String, palette: WebMobilePalette, action: () -> Unit, enabled: Boolean) {
     val shape = RoundedCornerShape(24.dp)
     val haptic = rememberH()
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(palette.surface)
-        .border(1.dp, palette.border, shape)
-        .clickable(enabled = enabled, role = Role.Button) { haptic(H.Light); action() }
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .springClick(enabled = enabled, role = Role.Button) { haptic(H.Light); action() }
+        .clip(shape).background(palette.surface).border(1.dp, palette.border, shape)
         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, Modifier.weight(1f), style = webType(17, if (enabled) palette.fg else palette.muted, FontWeight.SemiBold))
@@ -335,11 +332,11 @@ private fun SettingsRow(
     accessory: (@Composable () -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
-    val source = remember { MutableInteractionSource() }
+    val springPress = rememberVivianControlPress(onClick != null && enabled, 1.055f)
     val press = if (onClick == null) Modifier else Modifier.clickable(
-        interactionSource = source, indication = null, enabled = enabled, role = Role.Button,
+        interactionSource = springPress.interactions, indication = null, enabled = enabled, role = Role.Button,
     ) {
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        springPress.bounce(); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
     }
     val tint = when {
@@ -351,7 +348,7 @@ private fun SettingsRow(
         Modifier.fillMaxWidth().heightIn(min = 55.dp).then(if (tag == null) Modifier else Modifier.testTag(tag)).then(press),
     ) {
         Row(
-            settingsPressLayer(source, onClick != null && enabled)
+            springPress.visual
                 .fillMaxWidth().heightIn(min = 55.dp).clip(SettingCardShape).background(palette.surface)
                 .border(1.dp, palette.border, SettingCardShape).padding(horizontal = 15.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -372,22 +369,8 @@ private fun SettingIconChip(glyph: WebGlyph, tint: Color, palette: WebMobilePale
 }
 
 @Composable
-private fun settingsPressLayer(source: MutableInteractionSource, enabled: Boolean, factor: Float = 1.024f): Modifier {
-    val motion = ValueAnimator.areAnimatorsEnabled()
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (motion && enabled && pressed) factor else 1f, spring(dampingRatio = .78f, stiffness = 560f),
-        label = "settings-own-control",
-    )
-    return Modifier.graphicsLayer {
-        scaleX = if (motion) scale else 1f
-        scaleY = if (motion) scale else 1f
-    }
-}
-
-@Composable
 private fun SettingsAppearanceSwitch(label: String, palette: WebMobilePalette, showIcon: Boolean, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val source = remember { MutableInteractionSource() }
+    val springPress = rememberVivianControlPress(true, 1.055f)
     val haptics = LocalHapticFeedback.current
     val motion = ValueAnimator.areAnimatorsEnabled()
     val thumbOffset by animateDpAsState(
@@ -396,14 +379,14 @@ private fun SettingsAppearanceSwitch(label: String, palette: WebMobilePalette, s
     )
     Box(
         Modifier.fillMaxWidth().heightIn(min = 55.dp).toggleable(
-            value = checked, interactionSource = source, indication = null, role = Role.Switch,
+            value = checked, interactionSource = springPress.interactions, indication = null, role = Role.Switch,
         ) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            springPress.bounce(); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onChange(it)
         },
     ) {
         Row(
-            settingsPressLayer(source, enabled = true).fillMaxWidth().heightIn(min = 55.dp)
+            springPress.visual.fillMaxWidth().heightIn(min = 55.dp)
                 .clip(SettingCardShape).background(palette.surface).border(1.dp, palette.border, SettingCardShape)
                 .padding(horizontal = 15.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -430,20 +413,20 @@ private fun SettingsLanguageControl(
     onAnchor: (Rect) -> Unit,
     onOpen: () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
+    val springPress = rememberVivianControlPress(true, 1.09f)
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier.widthIn(max = 142.dp).heightIn(min = 46.dp).onGloballyPositioned {
             onAnchor(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())))
         }.semantics { contentDescription = "$label: $current" }
-            .clickable(interactionSource = source, indication = null, role = Role.DropdownList) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            .clickable(interactionSource = springPress.interactions, indication = null, role = Role.DropdownList) {
+                springPress.bounce(); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onOpen()
             },
     ) {
         Row(
-            settingsPressLayer(source, enabled = true, factor = 1.045f)
+            springPress.visual
                 .heightIn(min = 46.dp).clip(shape).background(palette.subtle).border(1.dp, palette.border, shape)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -472,11 +455,12 @@ private fun SettingsLanguageMenu(
         for ((id, name) in options) {
             val selected = id == active
             val shape = RoundedCornerShape(13.dp)
-            val source = remember { MutableInteractionSource() }
+            val springPress = rememberVivianControlPress(canActivate, 1.06f)
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 45.dp).selectable(
-                    selected = selected, interactionSource = source, indication = null, enabled = canActivate, role = Role.RadioButton,
+                    selected = selected, interactionSource = springPress.interactions, indication = null, enabled = canActivate, role = Role.RadioButton,
                 ) {
+                    springPress.bounce()
                     if (selected) onDismiss() else {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onChoose(id)
@@ -484,7 +468,7 @@ private fun SettingsLanguageMenu(
                 },
             ) {
                 Row(
-                    settingsPressLayer(source, canActivate, 1.015f).fillMaxWidth().heightIn(min = 45.dp)
+                    springPress.visual.fillMaxWidth().heightIn(min = 45.dp)
                         .clip(shape).background(if (selected) palette.highlight else Color.Transparent).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
@@ -524,14 +508,14 @@ private fun SettingsPanelRail(palette: WebMobilePalette, navigate: (Screen) -> U
 
 @Composable
 private fun SettingsRailRow(title: String, glyph: WebGlyph, palette: WebMobilePalette, selected: Boolean = false, action: (() -> Unit)?) {
-    val source = remember { MutableInteractionSource() }
+    val springPress = rememberVivianControlPress(action != null, 1.06f)
     val haptics = LocalHapticFeedback.current
     val clickable = if (action == null) Modifier else Modifier.clickable(
-        interactionSource = source, indication = null, role = Role.Button,
-    ) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); action() }
+        interactionSource = springPress.interactions, indication = null, role = Role.Button,
+    ) { springPress.bounce(); haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); action() }
     Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).then(clickable).semantics { this.selected = selected }) {
         Row(
-            settingsPressLayer(source, action != null).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+            springPress.visual.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
                 .background(if (selected) palette.highlight else Color.Transparent).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
@@ -566,7 +550,7 @@ private fun SettingsSheet(
             } else Text(tr(if (reset) "set.resetBody" else "set.signOutBody"), style = webType(15, palette.muted))
         },
         confirmButton = {
-            TextButton(onClick = {
+            SpringTextButton(onClick = {
                 haptics.performHapticFeedback(if (isAbout) HapticFeedbackType.TextHandleMove else HapticFeedbackType.LongPress)
                 onClose()
                 if (!isAbout) if (reset) onReset() else onSignOut()
@@ -576,7 +560,7 @@ private fun SettingsSheet(
             }
         },
         dismissButton = if (isAbout) null else ({
-            TextButton(onClick = {
+            SpringTextButton(onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClose()
             }) {

@@ -53,10 +53,13 @@ fun VoiceScreen(
                             "朗读 Companion 的回复。聊天仅显示文字。",
                         ), style = webType(13, palette.muted))
                     }
+                    val voicePress = rememberVivianControlPress()
                     Switch(
+                        modifier = voicePress.visual, interactionSource = voicePress.interactions,
                         checked = !state.muted,
                         onCheckedChange = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            voicePress.bounce()
                             onMuted(!it)
                         },
                         colors = SwitchDefaults.colors(

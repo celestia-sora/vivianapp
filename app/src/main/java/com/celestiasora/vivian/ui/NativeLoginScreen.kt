@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -169,7 +168,7 @@ fun NativeLoginScreen(
                                 KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                                 KeyboardActions(onDone = { submit() }), secret = !showPassword,
                                 trailing = {
-                                    TextButton(onClick = { showPassword = !showPassword }) {
+                                    SpringTextButton(onClick = { showPassword = !showPassword }) {
                                         Text(tr(if (showPassword) "login.hide" else "login.show"), color = colors.accent)
                                     }
                                 },
@@ -203,16 +202,19 @@ fun NativeLoginScreen(
                         Spacer(Modifier.height(16.dp))
                         val languageShape = RoundedCornerShape(12.dp)
                         Box {
+                            val languagePress = rememberVivianControlPress()
                             OutlinedButton(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    languagePress.bounce()
                                     languageOpen = true
                                 },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.fg),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
                                 shape = languageShape,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.heightIn(min = 44.dp),
+                                modifier = Modifier.heightIn(min = 44.dp).then(languagePress.visual),
+                                interactionSource = languagePress.interactions,
                             ) { Text("${gatewayText("language")}: ${language.nativeName} ⌄", fontSize = 14.sp) }
                             DropdownMenu(
                                 expanded = languageOpen, onDismissRequest = { languageOpen = false },
@@ -220,7 +222,7 @@ fun NativeLoginScreen(
                             ) {
                                 supportedNativeLanguages.forEach { code ->
                                     val choice = uiLangFor(code)
-                                    DropdownMenuItem(
+                                    SpringMenuItem(
                                         text = { Text(choice.nativeName, color = colors.fg) },
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -274,12 +276,11 @@ private fun GatewayButton(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(50)
     Box(
-        Modifier.heightIn(min = 48.dp).clip(shape)
-            .background(if (primary) colors.accent else Color.Transparent)
-            .clickable(enabled = enabled && !busy, role = Role.Button, onClick = {
+        Modifier.heightIn(min = 48.dp).springClick(enabled = enabled && !busy, role = Role.Button, onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
-            }).padding(horizontal = 17.dp, vertical = 10.dp),
+            }).clip(shape).background(if (primary) colors.accent else Color.Transparent)
+            .padding(horizontal = 17.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {

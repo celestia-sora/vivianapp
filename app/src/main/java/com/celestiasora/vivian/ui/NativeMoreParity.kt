@@ -140,8 +140,9 @@ internal fun NativeMoreParity(
                 val canPin = card.id != "plugins" && card.action != null
                 val isPinned = canPin && card.id in pinned
                 val iconTint = if (dark) card.color.copy(alpha = .92f) else card.color
+                val cardPress = rememberVivianControlPress(card.action != null)
                 Surface(
-                    modifier = Modifier.animateItem(placementSpec = spring()).clip(RoundedCornerShape(24.dp))
+                    modifier = Modifier.animateItem(placementSpec = spring()).then(cardPress.visual).clip(RoundedCornerShape(24.dp))
                         .semantics { if (isPinned) stateDescription = marked }
                         .onPreviewKeyEvent { event ->
                             if (canPin && event.type == KeyEventType.KeyDown && event.key == Key.P &&
@@ -152,12 +153,13 @@ internal fun NativeMoreParity(
                             } else false
                         }
                         .combinedClickable(
+                            interactionSource = cardPress.interactions, indication = null,
                             enabled = card.action != null,
                             role = Role.Button,
                             onLongClickLabel = if (!canPin) null else if (isPinned) unpin else pin,
-                            onLongClick = if (canPin) ({ togglePin(card.id) }) else null,
+                            onLongClick = if (canPin) ({ cardPress.bounce(); togglePin(card.id) }) else null,
                             hapticFeedbackEnabled = false,
-                            onClick = { haptic(H.Light); card.action?.invoke() },
+                            onClick = { cardPress.bounce(); haptic(H.Light); card.action?.invoke() },
                         ),
                     color = surface,
                     contentColor = if (card.action == null) subtle else ink,
@@ -185,7 +187,7 @@ internal fun NativeMoreParity(
             leadingIcon = { Icon(Icons.Outlined.Search, null, tint = subtle) },
             placeholder = { Text(search, color = subtle) },
             trailingIcon = if (query.isNotEmpty()) ({
-                IconButton(onClick = { haptic(H.Light); query = ""; searchFocus.requestFocus() }) {
+                SpringIconButton(onClick = { haptic(H.Light); query = ""; searchFocus.requestFocus() }) {
                     Icon(Icons.Outlined.Close, clear, tint = ink)
                 }
             }) else null,
@@ -205,7 +207,7 @@ internal fun NativeMoreParity(
 @Composable
 private fun MoreRoundButton(icon: ImageVector, label: String, surface: Color, ink: Color, line: Color, onClick: () -> Unit) {
     Surface(shape = CircleShape, color = surface, border = BorderStroke(1.dp, line)) {
-        IconButton(onClick = onClick, modifier = Modifier.size(49.dp)) {
+        SpringIconButton(onClick = onClick, modifier = Modifier.size(49.dp)) {
             Icon(icon, label, modifier = Modifier.size(23.dp), tint = ink)
         }
     }
