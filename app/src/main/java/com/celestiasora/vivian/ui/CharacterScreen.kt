@@ -8,27 +8,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,42 +22,41 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.celestiasora.vivian.data.CloudModelPack
 import com.celestiasora.vivian.data.LocalAvatarPackPrefix
 import com.celestiasora.vivian.data.avatarManifest
-import com.celestiasora.vivian.ui.theme.Accent
-import com.celestiasora.vivian.ui.theme.DangerInk
-import com.celestiasora.vivian.ui.theme.Ink
-import com.celestiasora.vivian.ui.theme.InkSoft
-import com.celestiasora.vivian.ui.theme.SystemSans
 import java.util.Locale
 
-private val LoadedGreen = Color(0xFF22A06B)
+private val StudioCardShape = RoundedCornerShape(22.dp)
+private val StudioRowShape = RoundedCornerShape(16.dp)
+
+private fun studioReadyInk(palette: WebMobilePalette) =
+    if (palette.dark) Color(0xFFAAE3C9) else Color(0xFF21674E)
+private fun studioReadyFill(palette: WebMobilePalette) =
+    if (palette.dark) Color(0xFF2A3F37) else Color(0xFFDDF2E8)
+private fun studioDangerInk(palette: WebMobilePalette) =
+    if (palette.dark) Color(0xFFFFB8CB) else Color(0xFF91274A)
 
 internal fun formatModelSize(bytes: Long): String = when {
     bytes >= 1L shl 30 -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0)
@@ -122,83 +106,90 @@ fun CharacterScreen(
     onReloadModel: () -> Unit,
     onResetPosition: () -> Unit,
 ) {
+    val palette = webMobilePalette(state.themeMode)
     var tab by remember { mutableIntStateOf(0) }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onUploadZip)
     }
-
     val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onImportLocal3D)
     }
     val active3D = state.activeNativeAvatar3D()
     val localAvatars = state.syncedModelPacks.values.filter { it.packId.startsWith(LocalAvatarPackPrefix) }
 
-    Column(Modifier.fillMaxSize()) {
-        PanelHeader(
-            eyebrow = "Vivian / Character",
-            title = tr("title.character"),
-            onBack = onBack,
-            onClose = onClose,
-        )
-
+    Column(
+        Modifier.fillMaxSize().background(palette.bg).statusBarsPadding().navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            Modifier.widthIn(max = 824.dp).fillMaxWidth().padding(start = 17.dp, end = 17.dp, top = 9.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StudioRoundControl(WebGlyph.Back, tr("back"), palette, onBack)
+            Text(tr("title.character"), Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Center,
+                style = webType(22, palette.fg, FontWeight.SemiBold))
+            StudioRoundControl(WebGlyph.Close, tr("close"), palette, onClose)
+        }
         LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 13.dp, bottom = 28.dp),
+            modifier = Modifier.widthIn(max = 824.dp).fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 9.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (active3D != null) item(key = "3d-preview") {
-                Box(Modifier.fillMaxWidth().height(266.dp).clip(RoundedCornerShape(20.dp))
-                    .background(Color(0x33B7A3F0))) {
+                Box(Modifier.fillMaxWidth().height(266.dp).clip(StudioCardShape)
+                    .background(palette.subtle).border(1.dp, palette.border, StudioCardShape)) {
                     NativeAvatar3D(active3D, Modifier.fillMaxSize(), state.activeExpressions,
                         state.ttsAmplitude, state.stageResetKey, studio = true)
                 }
             }
             item(key = "local-3d") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { localPicker.launch(arrayOf("*/*")) },
-                        enabled = !state.uploadingModel && state.syncingModelId == null) {
-                        Text(localCompanion("Import 3D model (VRM / FBX)", "นำเข้าโมเดล 3D (VRM / FBX)",
-                            "3Dモデルを読み込む (VRM / FBX)", "3D 모델 가져오기 (VRM / FBX)", "导入 3D 模型 (VRM / FBX)"))
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    StudioFullButton(localCompanion(
+                        "Import 3D model (VRM / FBX)", "นำเข้าโมเดล 3D (VRM / FBX)",
+                        "3Dモデルを読み込む (VRM / FBX)", "3D 모델 가져오기 (VRM / FBX)", "导入 3D 模型 (VRM / FBX)",
+                    ), palette, enabled = !state.uploadingModel && state.syncingModelId == null,
+                        onClick = { localPicker.launch(arrayOf("*/*")) },
+                        trailing = { StudioUploadIcon(palette, 18) })
                     localAvatars.forEach { item ->
                         val id = "${item.packId}:${item.manifestPath}"
-                        TextButton(onClick = { onSelectModel(id) }, enabled = state.activeModelId != id) {
-                            Text(item.name)
-                        }
+                        StudioFullButton(item.name, palette, enabled = state.activeModelId != id,
+                            onClick = { onSelectModel(id) })
                     }
                 }
             }
             item(key = "tabs") {
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    listOf(
-                        tr("char.tabModels"),
-                        tr("char.tabExpression"),
-                        tr("char.tabPose"),
-                    ).forEachIndexed { index, label ->
-                        CharacterTab(label = label, selected = tab == index) { tab = index }
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup().background(palette.subtle, StudioRowShape)
+                        .border(1.dp, palette.border, StudioRowShape).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(tr("char.tabModels"), tr("char.tabExpression"), tr("char.tabPose")).forEachIndexed { index, label ->
+                        val active = tab == index
+                        StudioControl(
+                            palette, Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                            fill = if (active) palette.highlight else Color.Transparent,
+                            outline = if (active) palette.accent.copy(alpha = .35f) else Color.Transparent,
+                            selection = active, role = Role.Tab,
+                            onClick = { tab = index },
+                        ) {
+                            Text(label, Modifier.padding(horizontal = 5.dp, vertical = 10.dp),
+                                style = webType(14, if (active) palette.accent else palette.muted, FontWeight.SemiBold),
+                                textAlign = TextAlign.Center)
+                        }
                     }
                 }
             }
-
             item(key = "content") {
                 when (tab) {
                     0 -> ModelsTab(
-                        state = state,
-                        onRefreshModels = onRefreshModels,
-                        onSyncModel = onSyncModel,
-                        onSelectModel = onSelectModel,
-                        onUnloadModel = onUnloadModel,
-                        onDeleteDeviceModel = onDeleteDeviceModel,
-                        onDeleteCloudModel = onDeleteCloudModel,
-                        onUploadZip = { zipPicker.launch(arrayOf("*/*")) },
-                        onSetTextureQuality = onSetTextureQuality,
-                        onReloadModel = onReloadModel,
-                        onResetPosition = onResetPosition,
+                        state = state, palette = palette, onRefreshModels = onRefreshModels,
+                        onSyncModel = onSyncModel, onSelectModel = onSelectModel, onUnloadModel = onUnloadModel,
+                        onDeleteDeviceModel = onDeleteDeviceModel, onDeleteCloudModel = onDeleteCloudModel,
+                        onUploadZip = { zipPicker.launch(arrayOf("*/*")) }, onSetTextureQuality = onSetTextureQuality,
+                        onReloadModel = onReloadModel, onResetPosition = onResetPosition,
                     )
-                    1 -> ExpressionsTab(state = state, onToggleExpression = onToggleExpression)
-                    else -> PoseTab(state = state)
+                    1 -> ExpressionsTab(state, palette, onToggleExpression)
+                    else -> PoseTab(state, palette)
                 }
             }
         }
@@ -206,31 +197,9 @@ fun CharacterScreen(
 }
 
 @Composable
-private fun CharacterTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) Color(0x2EE0D6FF) else Color(0x59FFFFFF))
-            .border(
-                1.dp,
-                if (selected) Color(0x80B98AD6) else Color(0x26241329),
-                RoundedCornerShape(999.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 7.dp),
-        style = TextStyle(
-            fontFamily = SystemSans,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            fontSize = 12.sp,
-            color = Ink,
-        ),
-    )
-}
-
-@Composable
 private fun ModelsTab(
     state: AppState,
+    palette: WebMobilePalette,
     onRefreshModels: () -> Unit,
     onSyncModel: (String, String?) -> Unit,
     onSelectModel: (String) -> Unit,
@@ -246,7 +215,6 @@ private fun ModelsTab(
     var expandedQuality by remember { mutableStateOf(false) }
     var confirmDeleteDevice by remember { mutableStateOf<CloudModelPack?>(null) }
     var confirmDeleteCloud by remember { mutableStateOf<CloudModelPack?>(null) }
-
     LaunchedEffect(Unit) {
         onRefreshModels()
         StageHost.requestSnapshot()
@@ -256,54 +224,34 @@ private fun ModelsTab(
     }
 
     val busy = state.uploadingModel || state.syncingModelId != null
-    val pack = if (state.models.isEmpty()) null
-    else state.models.getOrNull(carouselIndex % state.models.size)
-
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val pack = if (state.models.isEmpty()) null else state.models.getOrNull(carouselIndex % state.models.size)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
         if (state.loadingModels && state.models.isEmpty()) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = Accent,
-            )
-            Spacer(Modifier.height(18.dp))
+            CircularProgressIndicator(Modifier.padding(5.dp).size(21.dp), strokeWidth = 2.dp, color = palette.accent)
         } else if (pack == null) {
-            Text(
-                text = tr("char.noPacks"),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-            )
-            Spacer(Modifier.height(18.dp))
+            Text(tr("char.noPacks"), Modifier.fillMaxWidth().background(palette.surface, StudioRowShape).padding(13.dp),
+                style = webType(14, palette.muted))
         } else {
+            val activeOnDevice = state.activeModelId?.startsWith("${pack.id}:") == true
+            val downloading = state.syncingModelId == pack.id
             ModelCard(
-                index = carouselIndex,
-                count = state.models.size,
-                pack = pack,
-                synced = state.syncedModelPacks.containsKey(pack.id),
-                active = state.activeModelId?.startsWith("${pack.id}:") == true,
-                busy = busy,
-                onCardClick = {
-                    loadCurrentPack(
-                        state, pack.id, onSyncModel, onSelectModel,
-                    )
-                },
+                index = carouselIndex, count = state.models.size, pack = pack, palette = palette,
+                synced = state.syncedModelPacks.containsKey(pack.id), active = activeOnDevice, busy = busy,
+                onCardClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel) },
             )
-            Spacer(Modifier.height(13.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                CarouselPill(tr("char.prev"), enabled = state.models.size > 1 && !busy) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                StudioPill(tr("char.prev"), palette, enabled = state.models.size > 1 && !busy) {
                     carouselIndex = (carouselIndex - 1 + state.models.size) % state.models.size
                 }
-                CarouselPill(tr("char.next"), enabled = state.models.size > 1 && !busy) {
+                StudioPill(tr("char.next"), palette, enabled = state.models.size > 1 && !busy) {
                     carouselIndex = (carouselIndex + 1) % state.models.size
                 }
             }
-            Spacer(Modifier.height(13.dp))
-            StatusLine(state, pack)
+            StatusLine(state, pack, palette)
             val availableEntries = pack.manifests.filter { avatarManifest(it.path) }
             if (availableEntries.size > 1) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     availableEntries.forEach { entry ->
                         val format = when {
                             entry.path.endsWith(".vrm", true) -> "VRM"
@@ -311,281 +259,98 @@ private fun ModelsTab(
                             else -> "Live2D"
                         }
                         val selected = state.activeModelId == "${pack.id}:${entry.path}"
-                        TextButton(onClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel, entry.path) },
-                            enabled = !busy && !selected) {
-                            Text("${entry.name} · $format", maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                        StudioFullButton("${entry.name} · $format", palette, enabled = !busy && !selected,
+                            onClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel, entry.path) },
+                            trailing = { if (selected) WebIcon(WebGlyph.Check, palette.accent, Modifier.size(18.dp)) })
                     }
                 }
             }
-
-
-            val activeOnDevice = state.activeModelId?.startsWith("${pack.id}:") == true
-            val downloading = state.syncingModelId == pack.id
             if (downloading) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = tr("char.loadingModel") + " ${state.modelSyncProgress}%",
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        color = Ink,
-                    ),
-                )
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { state.modelSyncProgress / 100f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp),
-                    color = Accent,
-                    trackColor = Color(0x33241329),
-                )
+                Text(tr("char.loadingModel") + " ${state.modelSyncProgress}%", style = webType(14, palette.fg, FontWeight.SemiBold))
+                StudioProgress(state.modelSyncProgress, palette)
             } else if (!activeOnDevice) {
-                Spacer(Modifier.height(11.dp))
-                FullButton(
-                    label = tr("char.loadModel"),
-                    onClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel) },
-                )
+                StudioFullButton(tr("char.loadModel"), palette, prominent = true,
+                    onClick = { loadCurrentPack(state, pack.id, onSyncModel, onSelectModel) })
             } else {
-                Spacer(Modifier.height(11.dp))
-                FullButton(label = tr("char.loaded"), enabled = false, onClick = {})
-                Spacer(Modifier.height(9.dp))
-                FullButton(
-                    label = tr("char.unloadModel"),
-                    enabled = !busy,
-                    onClick = onUnloadModel,
-                )
+                StudioFullButton(tr("char.loaded"), palette, enabled = false, onClick = {})
+                StudioFullButton(tr("char.unloadModel"), palette, enabled = !busy, onClick = onUnloadModel)
             }
-            Spacer(Modifier.height(15.dp))
-        }
 
-        if (pack != null) {
-            Text(
-                text = tr("char.textureQuality"),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 5.dp),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-            )
-            Box(modifier = Modifier.fillMaxWidth()) {
-                FullButton(
-                    label = textureQualityOptions
-                        .firstOrNull { it.first == state.textureQuality }
-                        ?.second ?: "Auto · fit this device",
-                    onClick = { expandedQuality = true },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = Ink.copy(alpha = 0.65f),
-                            modifier = Modifier
-                                .size(15.dp)
-                                .rotate(-90f),
-                        )
-                    },
+            Spacer(Modifier.height(2.dp))
+            Text(tr("char.textureQuality"), Modifier.fillMaxWidth().padding(start = 2.dp), style = webType(14, palette.muted))
+            Box(Modifier.fillMaxWidth()) {
+                StudioFullButton(
+                    label = textureQualityOptions.firstOrNull { it.first == state.textureQuality }?.second
+                        ?: textureQualityOptions.first().second,
+                    palette = palette, onClick = { expandedQuality = true },
+                    trailing = { WebIcon(WebGlyph.Select, palette.muted, Modifier.size(17.dp)) },
                 )
-                DropdownMenu(
-                    expanded = expandedQuality,
-                    onDismissRequest = { expandedQuality = false },
-                ) {
+                DropdownMenu(expanded = expandedQuality, onDismissRequest = { expandedQuality = false },
+                    shape = StudioRowShape, containerColor = palette.surface, tonalElevation = 0.dp) {
                     textureQualityOptions.forEach { (value, label) ->
+                        val press = rememberVivianControlPress(scaleUp = 1.035f)
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = label,
-                                    style = TextStyle(
-                                        fontFamily = SystemSans,
-                                        fontSize = 13.sp,
-                                        color = Ink,
-                                    ),
-                                )
-                            },
-                            onClick = {
-                                expandedQuality = false
-                                onSetTextureQuality(value)
-                            },
+                            modifier = press.visual, interactionSource = press.interactions,
+                            text = { Text(label, style = webType(15, palette.fg)) },
+                            onClick = { press.activate(); expandedQuality = false; onSetTextureQuality(value) },
+                            trailingIcon = if (value == state.textureQuality) {
+                                { WebIcon(WebGlyph.Check, palette.accent, Modifier.size(17.dp)) }
+                            } else null,
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(9.dp))
-            FullButton(tr("char.reloadModel"), onClick = onReloadModel)
-            Spacer(Modifier.height(9.dp))
-            FullButton(tr("char.resetPosition"), onClick = onResetPosition)
-            Spacer(Modifier.height(15.dp))
+            StudioFullButton(tr("char.reloadModel"), palette, onClick = onReloadModel)
+            StudioFullButton(tr("char.resetPosition"), palette, onClick = onResetPosition)
+            Spacer(Modifier.height(3.dp))
         }
 
-        ImportBox(
-            uploading = state.uploadingModel,
-            progress = state.modelUploadProgress,
-            enabled = !state.uploadingModel && state.syncingModelId == null,
-            onUploadZip = onUploadZip,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = tr("char.importDesc"),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        ImportBox(state.uploadingModel, state.modelUploadProgress,
+            !state.uploadingModel && state.syncingModelId == null, palette, onUploadZip)
+        Text(tr("char.importDesc"), Modifier.fillMaxWidth().padding(horizontal = 2.dp), style = webType(13, palette.muted))
         state.modelUsage?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = trFormat("char.usage", it),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Text(trFormat("char.usage", it), Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                style = webType(13, palette.muted))
         }
 
         if (pack != null) {
-            Spacer(Modifier.height(19.dp))
+            Spacer(Modifier.height(4.dp))
             val onDevice = state.syncedModelPacks.containsKey(pack.id)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (onDevice) Color(0x14D0597F) else Color(0x0DD0597F))
-                    .border(1.dp, DangerInk.copy(alpha = if (onDevice) 0.35f else 0.18f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = onDevice && !busy) { confirmDeleteDevice = pack }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = tr("char.deleteDeviceBtn"),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = if (onDevice) DangerInk else DangerInk.copy(alpha = 0.45f),
-                    ),
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(9.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x14D0597F))
-                    .border(1.dp, DangerInk.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = !busy) { confirmDeleteCloud = pack }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = tr("char.deleteCloudBtn"),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = DangerInk,
-                    ),
-                    textAlign = TextAlign.Center,
-                )
-            }
+            StudioFullButton(tr("char.deleteDeviceBtn"), palette, enabled = onDevice && !busy, danger = true,
+                onClick = { confirmDeleteDevice = pack })
+            StudioFullButton(tr("char.deleteCloudBtn"), palette, enabled = !busy, danger = true,
+                onClick = { confirmDeleteCloud = pack })
         }
     }
 
     confirmDeleteDevice?.let { target ->
-        AlertDialog(
-            onDismissRequest = { confirmDeleteDevice = null },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = Color(0xFFF9F7FA),
-            title = {
-                Text(
-                    text = tr("char.deleteDeviceTitle"),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp,
-                        color = Ink,
-                    ),
-                )
-            },
-            text = {
-                Text(
-                    text = trFormat("char.deleteDeviceBody", target.name),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDeleteDevice = null
-                    onDeleteDeviceModel(target.id)
-                }) {
-                    Text(
-                        text = tr("delete"),
-                        style = TextStyle(
-                            fontFamily = SystemSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = DangerInk,
-                        ),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteDevice = null }) {
-                    Text(
-                        text = tr("cancel"),
-                        style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
-                    )
-                }
-            },
+        StudioDeleteDialog(
+            tr("char.deleteDeviceTitle"), trFormat("char.deleteDeviceBody", target.name), palette,
+            dismiss = { confirmDeleteDevice = null },
+            confirm = { confirmDeleteDevice = null; onDeleteDeviceModel(target.id) },
         )
     }
-
     confirmDeleteCloud?.let { target ->
-        AlertDialog(
-            onDismissRequest = { confirmDeleteCloud = null },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = Color(0xFFF9F7FA),
-            title = {
-                Text(
-                    text = tr("char.deleteCloudTitle"),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp,
-                        color = Ink,
-                    ),
-                )
-            },
-            text = {
-                Text(
-                    text = trFormat("char.deleteCloudBody", target.name),
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDeleteCloud = null
-                    onDeleteCloudModel(target.id)
-                }) {
-                    Text(
-                        text = tr("delete"),
-                        style = TextStyle(
-                            fontFamily = SystemSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = DangerInk,
-                        ),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteCloud = null }) {
-                    Text(
-                        text = tr("cancel"),
-                        style = TextStyle(fontFamily = SystemSans, fontSize = 13.sp, color = InkSoft),
-                    )
-                }
-            },
+        StudioDeleteDialog(
+            tr("char.deleteCloudTitle"), trFormat("char.deleteCloudBody", target.name), palette,
+            dismiss = { confirmDeleteCloud = null },
+            confirm = { confirmDeleteCloud = null; onDeleteCloudModel(target.id) },
         )
     }
+}
+
+@Composable
+private fun StudioDeleteDialog(
+    title: String, description: String, palette: WebMobilePalette, dismiss: () -> Unit, confirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        shape = StudioCardShape, containerColor = palette.surface, tonalElevation = 0.dp,
+        title = { Text(title, style = webType(19, palette.fg, FontWeight.SemiBold)) },
+        text = { Text(description, style = webType(15, palette.muted)) },
+        confirmButton = { StudioPill(tr("delete"), palette, danger = true, onClick = confirm) },
+        dismissButton = { StudioPill(tr("cancel"), palette, onClick = dismiss) },
+    )
 }
 
 @Composable
@@ -593,6 +358,7 @@ private fun ModelCard(
     index: Int,
     count: Int,
     pack: CloudModelPack,
+    palette: WebMobilePalette,
     synced: Boolean,
     active: Boolean,
     busy: Boolean,
@@ -603,433 +369,236 @@ private fun ModelCard(
     val previewBitmap = remember(pack.id, previewVersion) {
         val file = StageHost.getPreviewFile(context, pack.id)
         if (file != null && file.exists()) {
-            runCatching {
-                BitmapFactory.decodeFile(file.absolutePath)
-            }.getOrNull()
+            runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
         } else null
     }
-
-    Box(
-        modifier = Modifier
-            .widthIn(min = 240.dp)
-            .height(260.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFFE6DEFF), Color(0xFFC9B4E3), Color(0xFF8E7CC0))
-                )
-            )
-            .border(1.dp, Color(0x33624A82), RoundedCornerShape(22.dp))
-            .clickable(enabled = !busy, onClick = onCardClick),
+    val badge = when {
+        active -> tr("char.badgeLoaded")
+        synced -> tr("char.badgeOnDevice")
+        else -> tr("char.badgeCloud")
+    }
+    StudioControl(
+        palette, Modifier.fillMaxWidth().height(247.dp), enabled = !busy, shape = StudioCardShape,
+        fill = palette.subtle, onClick = onCardClick, scaleUp = 1.022f,
     ) {
-        if (previewBitmap != null) {
-            Image(
-                bitmap = previewBitmap.asImageBitmap(),
-                contentDescription = pack.name,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(22.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0x15000000),
-                                Color(0x00000000),
-                                Color(0x55180E24),
-                                Color(0xD9180E24),
-                            ),
-                        )
-                    ),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(150.dp)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(Color(0x66FFFFFF), Color(0x00FFFFFF))
-                        ),
-                        CircleShape,
-                    ),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            repeat(count.coerceAtLeast(1)) { dot ->
-                val current = dot == index
-                Box(
-                    modifier = Modifier
-                        .size(if (current) 5.5.dp else 4.dp)
-                        .background(if (current) Color(0xCCFFFFFF) else Color(0x66FFFFFF), CircleShape),
-                )
+        Box(Modifier.matchParentSize().clip(StudioCardShape)) {
+            if (previewBitmap != null) {
+                Image(previewBitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter, modifier = Modifier.matchParentSize())
+                // This overlay belongs to user artwork, not app chrome; preserve image contrast in either theme.
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    listOf(Color(0x00000000), Color(0x00000000), Color(0xBF171318), Color(0xEF171318)),
+                )))
             }
-        }
-
-        val badgeBg: Color
-        val badgeText: String
-        val badgeTextInk: Color
-        when {
-            active -> {
-                badgeBg = LoadedGreen
-                badgeText = tr("char.badgeLoaded")
-                badgeTextInk = Color.White
-            }
-            synced -> {
-                badgeBg = Color(0xE6FFFFFF)
-                badgeText = tr("char.badgeOnDevice")
-                badgeTextInk = Ink
-            }
-            else -> {
-                badgeBg = Color(0x73FFFFFF)
-                badgeText = tr("char.badgeCloud")
-                badgeTextInk = Ink
-            }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(badgeBg)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = badgeText,
-                style = TextStyle(
-                    fontFamily = SystemSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.sp,
-                    color = badgeTextInk,
-                ),
-            )
-        }
-
-        val textShadow = if (previewBitmap != null) {
-            Shadow(color = Color(0xB3000000), blurRadius = 8f)
-        } else null
-        val titleColor = if (previewBitmap != null) Color.White else Color(0xFF241329)
-        val subColor = if (previewBitmap != null) Color(0xE6FFFFFF) else Color(0xFF3D2B4D).copy(alpha = 0.8f)
-
-        Column(
-            modifier = Modifier
-                .align(if (previewBitmap != null) Alignment.BottomCenter else Alignment.Center)
-                .padding(horizontal = 18.dp, vertical = if (previewBitmap != null) 14.dp else 0.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = pack.name,
-                style = TextStyle(
-                    fontFamily = SystemSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 20.sp,
-                    color = titleColor,
-                    shadow = textShadow,
-                ),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = if (synced) tr("char.onThisDevice") else tr("char.cloudModel"),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontSize = 11.sp,
-                        color = subColor,
-                        shadow = textShadow,
-                    ),
-                )
-                if (pack.byteSize > 0) {
-                    Text(
-                        text = "·",
-                        style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = subColor),
-                    )
-                    Text(
-                        text = formatModelSize(pack.byteSize),
-                        style = TextStyle(
-                            fontFamily = SystemSans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            color = subColor,
-                            shadow = textShadow,
-                        ),
-                    )
+            Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (count > 1) {
+                    Text("${index + 1} / $count", Modifier.background(palette.surface, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 5.dp), style = webType(12, palette.muted))
                 }
+                Spacer(Modifier.weight(1f))
+                Text(badge, Modifier.background(if (active) studioReadyFill(palette) else palette.surface, CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                    style = webType(12, if (active) studioReadyInk(palette) else palette.fg, FontWeight.SemiBold))
             }
-        }
-        if (previewBitmap == null && pack.byteSize > 0) {
-            Text(
-                text = formatModelSize(pack.byteSize),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
-                style = TextStyle(
-                    fontFamily = SystemSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    color = Color(0xFF3D2B4D).copy(alpha = 0.9f),
-                ),
-            )
+
+            val overImage = previewBitmap != null
+            val shadow = if (overImage) Shadow(color = Color(0xB3000000), blurRadius = 8f) else null
+            Column(
+                Modifier.align(if (overImage) Alignment.BottomCenter else Alignment.Center)
+                    .padding(horizontal = 18.dp, vertical = if (overImage) 14.dp else 0.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (!overImage) Box(Modifier.size(45.dp).background(palette.highlight, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center) { WebIcon(WebGlyph.Shirt, palette.accent, Modifier.size(22.dp)) }
+                Text(pack.name, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    style = webType(19, if (overImage) Color.White else palette.fg, FontWeight.SemiBold).copy(shadow = shadow))
+                val modelLocation = if (synced) tr("char.onThisDevice") else tr("char.cloudModel")
+                val subtitle = if (pack.byteSize > 0) "$modelLocation · ${formatModelSize(pack.byteSize)}" else modelLocation
+                Text(subtitle, textAlign = TextAlign.Center,
+                    style = webType(13, if (overImage) Color(0xFFF6EEF3) else palette.muted).copy(shadow = shadow))
+            }
         }
     }
 }
 
 @Composable
-private fun CarouselPill(label: String, enabled: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xFFEBE4FF))
-            .border(1.dp, Color(0x4D8E7CC0), RoundedCornerShape(999.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        style = TextStyle(
-            fontFamily = SystemSans,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = Ink,
-        ),
-    )
-}
-
-@Composable
-private fun StatusLine(state: AppState, pack: CloudModelPack) {
+private fun StatusLine(state: AppState, pack: CloudModelPack, palette: WebMobilePalette) {
     val local = state.syncedModelPacks[pack.id]
     val loaded = local != null && state.activeModelId?.startsWith("${pack.id}:") == true
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .background(if (loaded) LoadedGreen else Color(0x59241329), CircleShape),
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = when {
-                loaded -> trFormat("char.statusLoaded", local.expressions.size, local.motionGroups.size)
-                local != null -> tr("char.statusOnDevice")
-                else -> tr("char.statusNotDevice")
-            },
-            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(7.dp).background(if (loaded) studioReadyInk(palette) else palette.muted, CircleShape))
+        Text(when {
+            loaded -> trFormat("char.statusLoaded", local.expressions.size, local.motionGroups.size)
+            local != null -> tr("char.statusOnDevice")
+            else -> tr("char.statusNotDevice")
+        }, style = webType(13, palette.muted))
     }
 }
 
 @Composable
-private fun FullButton(
+private fun StudioProgress(progress: Int, palette: WebMobilePalette) {
+    LinearProgressIndicator(progress = { (progress / 100f).coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth().height(4.dp), color = palette.accent, trackColor = palette.track)
+}
+
+@Composable
+private fun StudioFullButton(
     label: String,
+    palette: WebMobilePalette,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    prominent: Boolean = false,
+    danger: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) Color(0x8CFFFFFF) else Color(0x59FFFFFF))
-            .border(1.dp, Color(0x26241329), RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = TextStyle(
-                fontFamily = SystemSans,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
-                color = if (enabled) Ink else InkSoft,
-            ),
-        )
-        trailing?.invoke()
+    val ink = when {
+        !enabled -> palette.muted
+        danger -> studioDangerInk(palette)
+        prominent -> palette.accent
+        else -> palette.fg
+    }
+    val fill = when {
+        !enabled -> palette.subtle
+        prominent -> palette.highlight
+        else -> palette.surface
+    }
+    StudioControl(palette, Modifier.fillMaxWidth(), enabled = enabled, fill = fill,
+        outline = if (danger && enabled) ink.copy(alpha = .55f) else if (prominent) palette.accent.copy(alpha = .45f) else palette.border,
+        onClick = onClick) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = webType(15, ink, FontWeight.SemiBold))
+            trailing?.invoke()
+        }
     }
 }
 
 @Composable
-private fun ImportBox(
-    uploading: Boolean,
-    progress: Int,
-    enabled: Boolean,
-    onUploadZip: () -> Unit,
+private fun StudioPill(
+    label: String, palette: WebMobilePalette, enabled: Boolean = true, danger: Boolean = false,
+    selection: Boolean? = null, onClick: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x2EFFFFFF))
-            .border(
-                1.dp,
-                if (uploading) Color(0x80B98AD6) else Color(0x4D241329),
-                RoundedCornerShape(16.dp),
-            )
-            .clickable(enabled = enabled, onClick = onUploadZip)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val ink = when {
+        !enabled -> palette.muted
+        danger -> studioDangerInk(palette)
+        selection == true -> palette.accent
+        else -> palette.fg
+    }
+    StudioControl(palette, enabled = enabled, shape = CircleShape, selection = selection,
+        fill = if (selection == true) palette.highlight else if (!enabled) palette.subtle else palette.surface,
+        outline = if (selection == true || danger) ink.copy(alpha = .48f) else palette.border, onClick = onClick,
+        scaleUp = 1.055f) {
+        Text(label, Modifier.padding(horizontal = 13.dp, vertical = 8.dp), textAlign = TextAlign.Center,
+            style = webType(14, ink, FontWeight.Medium))
+    }
+}
+
+@Composable
+private fun StudioRoundControl(glyph: WebGlyph, label: String, palette: WebMobilePalette, action: () -> Unit) {
+    StudioControl(palette, Modifier.size(48.dp).semantics { contentDescription = label }, shape = CircleShape, onClick = action,
+        scaleUp = 1.09f) {
+        WebIcon(glyph, palette.fg, Modifier.size(21.dp))
+    }
+}
+
+/** The hit target and layout stay fixed; only this control's painted surface springs. */
+@Composable
+private fun StudioControl(
+    palette: WebMobilePalette,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = StudioRowShape,
+    fill: Color = palette.surface,
+    outline: Color = palette.border,
+    selection: Boolean? = null,
+    role: Role = Role.Button,
+    onClick: () -> Unit,
+    scaleUp: Float = 1.032f,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val press = rememberVivianControlPress(enabled, scaleUp)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier.heightIn(min = 48.dp).onFocusChanged { focused = it.isFocused }
+            .clickable(press.interactions, indication = null, enabled = enabled, role = role) {
+                press.activate()
+                onClick()
+            }.then(if (selection == null) Modifier else Modifier.semantics { selected = selection }),
+        propagateMinConstraints = true, contentAlignment = Alignment.Center,
     ) {
-        if (uploading) {
-            Text(
-                text = trFormat("char.uploading", progress),
-                style = TextStyle(
-                    fontFamily = SystemSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    color = Ink,
-                ),
-            )
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp),
-                color = Accent,
-                trackColor = Color(0x33241329),
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = tr("char.uploadNote"),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Upload,
-                contentDescription = null,
-                tint = Ink.copy(alpha = 0.8f),
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.height(7.dp))
-            Text(
-                text = tr("char.importTitle"),
-                style = TextStyle(
-                    fontFamily = SystemSans,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = Ink,
-                ),
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = ".zip • Max 512.0 MB",
-                style = TextStyle(fontFamily = SystemSans, fontSize = 10.sp, color = InkSoft),
-            )
+        Box(press.visual.background(fill, shape).border(if (focused) 2.dp else 1.dp,
+            if (focused) palette.accent else outline, shape), contentAlignment = Alignment.Center, content = content)
+    }
+}
+
+@Composable
+private fun StudioUploadIcon(palette: WebMobilePalette, size: Int) {
+    Icon(Icons.Rounded.Upload, contentDescription = null, tint = palette.accent, modifier = Modifier.size(size.dp))
+}
+
+@Composable
+private fun ImportBox(uploading: Boolean, progress: Int, enabled: Boolean, palette: WebMobilePalette, onUploadZip: () -> Unit) {
+    StudioControl(palette, Modifier.fillMaxWidth(), enabled = enabled, shape = StudioCardShape,
+        fill = palette.surface, outline = if (uploading) palette.accent else palette.border, onClick = onUploadZip) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (uploading) {
+                Text(trFormat("char.uploading", progress), style = webType(15, palette.fg, FontWeight.SemiBold))
+                StudioProgress(progress, palette)
+                Text(tr("char.uploadNote"), style = webType(13, palette.muted), textAlign = TextAlign.Center)
+            } else {
+                StudioUploadIcon(palette, 22)
+                Text(tr("char.importTitle"), style = webType(15, if (enabled) palette.fg else palette.muted, FontWeight.SemiBold))
+                Text(".zip • Max 512.0 MB", style = webType(13, palette.muted))
+            }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExpressionsTab(state: AppState, onToggleExpression: (String) -> Unit) {
-    val local = state.activeModelId
-        ?.let { id -> state.syncedModelPacks[id.substringBefore(':')] }
-    Column(Modifier.fillMaxWidth()) {
+private fun ExpressionsTab(state: AppState, palette: WebMobilePalette, onToggleExpression: (String) -> Unit) {
+    val local = state.activeModelId?.let { id -> state.syncedModelPacks[id.substringBefore(':')] }
+    StudioDetails(palette) {
         if (local == null) {
-            Text(
-                text = tr("char.expressionsEmpty"),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-            )
-            return@Column
-        }
-        Text(
-            text = trFormat("char.expressionsHint", state.activeExpressions.size),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-        )
-        Spacer(Modifier.height(11.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            local.expressions.forEach { name ->
-                val selected = name in state.activeExpressions
-                Text(
-                    text = name,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) Color(0x2EE0D6FF) else Color(0x59FFFFFF))
-                        .border(
-                            1.dp,
-                            if (selected) Color(0x80B98AD6) else Color(0x26241329),
-                            RoundedCornerShape(999.dp),
-                        )
-                        .clickable { onToggleExpression(name) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = TextStyle(
-                        fontFamily = SystemSans,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 11.sp,
-                        color = Ink,
-                    ),
-                )
+            Text(tr("char.expressionsEmpty"), style = webType(14, palette.muted))
+        } else {
+            Text(trFormat("char.expressionsHint", state.activeExpressions.size), style = webType(15, palette.fg))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                local.expressions.forEach { name ->
+                    StudioPill(name, palette, selection = name in state.activeExpressions) { onToggleExpression(name) }
+                }
             }
+            Text(tr("char.expressionsNote"), style = webType(13, palette.muted))
         }
-        Spacer(Modifier.height(9.dp))
-        Text(
-            text = tr("char.expressionsNote"),
-            style = TextStyle(
-                fontFamily = SystemSans,
-                fontSize = 10.sp,
-                color = InkSoft.copy(alpha = 0.85f),
-            ),
-        )
     }
 }
 
 @Composable
-private fun PoseTab(state: AppState) {
-    val local = state.activeModelId
-        ?.let { id -> state.syncedModelPacks[id.substringBefore(':')] }
-    Column(Modifier.fillMaxWidth()) {
+private fun PoseTab(state: AppState, palette: WebMobilePalette) {
+    val local = state.activeModelId?.let { id -> state.syncedModelPacks[id.substringBefore(':')] }
+    StudioDetails(palette) {
         if (local == null) {
-            Text(
-                text = tr("char.expressionsEmpty"),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-            )
-            return@Column
-        }
-        Text(
-            text = trFormat("char.poseCount", local.motionGroups.size),
-            style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-        )
-        Spacer(Modifier.height(11.dp))
-        local.motionGroups.forEach { group ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .background(Color(0x59241329), CircleShape),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = group,
-                    style = TextStyle(fontFamily = SystemSans, fontSize = 12.sp, color = Ink),
-                )
+            Text(tr("char.expressionsEmpty"), style = webType(14, palette.muted))
+        } else {
+            Text(trFormat("char.poseCount", local.motionGroups.size), style = webType(15, palette.fg))
+            local.motionGroups.forEach { group ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(6.dp).background(palette.accent, CircleShape))
+                    Text(group, style = webType(14, palette.fg))
+                }
             }
-            Spacer(Modifier.height(7.dp))
-        }
-        if (local.motionGroups.isEmpty()) {
-            Text(
-                text = tr("char.poseEmpty"),
-                style = TextStyle(fontFamily = SystemSans, fontSize = 11.sp, color = InkSoft),
-            )
+            if (local.motionGroups.isEmpty()) Text(tr("char.poseEmpty"), style = webType(14, palette.muted))
         }
     }
+}
+
+@Composable
+private fun StudioDetails(palette: WebMobilePalette, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(palette.surface, StudioCardShape)
+        .border(1.dp, palette.border, StudioCardShape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
