@@ -2,32 +2,45 @@ package com.celestiasora.vivian.ui
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.celestiasora.vivian.data.Screen
-import com.celestiasora.vivian.data.ThemeMode
 import java.util.Date
 
 internal fun historyTitleMatches(title: String, query: String): Boolean =
@@ -57,18 +70,10 @@ internal fun NativeHistoryDrawer(
             else (maxWidth * .43f).coerceIn(350.dp, 440.dp)
         if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
         if (visible) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth - width)
-            .clickable(role = Role.Button, onClick = onDismiss)
-            .semantics { contentDescription = close })
+            .clickable(role = Role.Button, onClick = onDismiss).semantics { contentDescription = close })
         AnimatedVisibility(visible, Modifier.align(Alignment.CenterStart),
             enter = slideInHorizontally(tween(230)) { -it }, exit = slideOutHorizontally(tween(180)) { -it }) {
-            val dark = state.themeMode == ThemeMode.DARK ||
-                (state.themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
-            val surface = if (dark) Color(0xFF19191B) else Color(0xFFFFFAFD)
-            val ink = if (dark) Color(0xFFF7EEF3) else Color(0xFF2C2028)
-            val muted = if (dark) Color(0xFFC5B7C0) else Color(0xFF6F5363)
-            val accent = if (dark) Color(0xFFF5C4DC) else Color(0xFF9B3260)
-            val selected = if (dark) Color(0xFF493A44) else Color(0xFFF8D9E9)
-            val selectedChat = if (dark) Color(0xFF312E34) else Color(0xFFFBEAF4)
+            val palette = webMobilePalette(state.themeMode)
             val context = LocalContext.current
             val dateFormat = remember(context) { DateFormat.getDateFormat(context) }
             val untitled = tr("conv.untitled")
@@ -82,90 +87,120 @@ internal fun NativeHistoryDrawer(
                 state.conversations.filter { historyTitleMatches(it.title.ifBlank { untitled }, query) }
             }
             val nav = listOf(
-                Triple(Screen.CHAT, drawerText("Chat", "แชต", "チャット", "채팅", "聊天"), Icons.AutoMirrored.Rounded.Chat),
+                Triple(Screen.CHAT, webCopy("Chat", "แชต", "チャット", "채팅", "聊天"), Icons.AutoMirrored.Rounded.Chat),
                 Triple(Screen.COMPANION, "Companion", Icons.Rounded.FavoriteBorder),
-                Triple(Screen.MENU, drawerText("More", "เพิ่มเติม", "その他", "더 보기", "更多"), Icons.Rounded.GridView),
+                Triple(Screen.MENU, webCopy("More", "เพิ่มเติม", "その他", "더 보기", "更多"), Icons.Rounded.GridView),
             )
-            Surface(Modifier.width(width).fillMaxHeight().semantics { paneTitle = heading },
+            Surface(
+                Modifier.width(width).fillMaxHeight().semantics { paneTitle = heading }.testTag("vivian-history-drawer"),
                 shape = RoundedCornerShape(topEnd = 27.dp, bottomEnd = 27.dp),
-                color = surface, contentColor = ink, shadowElevation = 10.dp) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(14.dp)) {
-                        if (searching) {
-                            VivianSafeInput(value = query, onChange = { query = it.take(120) }, label = tr("conv.searchPh"),
-                                ink = ink, muted = muted, line = muted.copy(alpha = .34f), accent = accent, surface = surface,
-                                modifier = Modifier.fillMaxWidth(), fieldModifier = Modifier.focusRequester(searchFocus), enabled = visible,
-                                trailing = {
-                                    IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Rounded.Close, close) }
-                                })
-                        }
+                color = palette.bg, contentColor = palette.fg, border = BorderStroke(1.dp, palette.border),
+                shadowElevation = 10.dp,
+            ) {
+                Column(
+                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(heading, Modifier.weight(1f).semantics { heading() },
+                            style = webType(20, palette.fg, FontWeight.Bold), maxLines = 2)
+                        VivianDestinationRound(WebGlyph.Close, close, palette, enabled = visible, onClick = onDismiss)
+                    }
+                    if (searching) {
+                        VivianSafeInput(
+                            value = query, onChange = { query = it.take(120) }, label = tr("conv.searchPh"),
+                            ink = palette.fg, muted = palette.muted, line = palette.border, accent = palette.accent,
+                            surface = palette.surface, style = webType(15, palette.fg),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp),
+                            fieldModifier = Modifier.focusRequester(searchFocus).testTag("vivian-history-search"), enabled = visible,
+                            trailing = {
+                                VivianDestinationRound(WebGlyph.Close, close, palette, enabled = visible) {
+                                    query = ""; searching = false
+                                }
+                            },
+                        )
+                    }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         nav.forEach { (screen, label, icon) -> item(key = "nav-$screen") {
-                            val active = state.screen == screen || (screen == Screen.MENU &&
-                                state.screen != Screen.CHAT && state.screen != Screen.COMPANION)
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .background(if (active) selected else Color.Transparent)
-                                .selectable(active, enabled = visible, role = Role.Tab) {
-                                    onDismiss(); onNavigate(screen)
-                                }.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(icon, null, tint = if (active) accent else ink)
-                                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            val active = state.screen == screen || screen == Screen.MENU &&
+                                state.screen != Screen.CHAT && state.screen != Screen.COMPANION
+                            VivianDestinationAction(
+                                palette, { onDismiss(); onNavigate(screen) }, Modifier.fillMaxWidth(),
+                                enabled = visible, selected = active, role = Role.Tab,
+                                background = if (active) palette.highlight else palette.surface,
+                            ) {
+                                Icon(icon, null, tint = if (active) palette.accent else palette.muted, modifier = Modifier.size(20.dp))
+                                Text(label, style = webType(16, palette.fg, FontWeight.SemiBold))
                             }
                         } }
                         item(key = "heading") {
-                            HorizontalDivider(Modifier.padding(vertical = 11.dp, horizontal = 5.dp), color = muted.copy(alpha = .28f))
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(heading, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(entries.size.toString(), color = muted, style = MaterialTheme.typography.labelMedium)
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 5.dp), color = palette.border)
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(tr("title.conversations"), style = webType(14, palette.muted, FontWeight.SemiBold))
+                                Text(entries.size.toString(), style = webType(13, palette.muted))
                             }
                         }
                         items(entries, key = { "chat-${it.id}" }) { entry ->
                             val active = entry.id == state.conversationId
-                            Column(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(16.dp))
-                                .background(if (active) selectedChat else Color.Transparent)
-                                .selectable(active, enabled = visible, role = Role.Button) {
-                                    onDismiss(); onOpen(entry.id)
-                                }.padding(horizontal = 12.dp, vertical = 7.dp)) {
-                                Text(entry.title.ifBlank { untitled }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (entry.updatedAt > 0) Text(dateFormat.format(Date(entry.updatedAt)),
-                                    color = muted, style = MaterialTheme.typography.labelMedium)
+                            VivianDestinationAction(
+                                palette, { onDismiss(); onOpen(entry.id) }, Modifier.fillMaxWidth(),
+                                enabled = visible, selected = active,
+                                background = if (active) palette.highlight else palette.surface,
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(entry.title.ifBlank { untitled }, style = webType(15, palette.fg, FontWeight.SemiBold),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (entry.updatedAt > 0L) {
+                                        Text(dateFormat.format(Date(entry.updatedAt)), style = webType(12, palette.muted))
+                                    }
+                                }
                             }
                         }
                         if (state.loadingConversations || loadingMore) item(key = "loading") {
-                            Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(17.dp), color = accent, strokeWidth = 2.dp)
-                                Text(tr("conv.loadingList"), color = muted)
+                            Row(
+                                Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(Modifier.size(17.dp), color = palette.accent, strokeWidth = 2.dp)
+                                Text(tr("conv.loadingList"), style = webType(14, palette.muted))
                             }
                         } else if (loadError) item(key = "error") {
-                            Text(drawerText("Could not load chats.", "โหลดแชตไม่สำเร็จ", "読み込めませんでした", "불러오지 못했어요", "加载失败"),
-                                modifier = Modifier.padding(10.dp), color = muted)
-                            TextButton(onClick = onRefresh, enabled = visible) { Text(tr("update.retryBtn"), color = accent) }
+                            Text(webCopy("Could not load chats.", "โหลดแชตไม่สำเร็จ", "読み込めませんでした", "불러오지 못했어요", "加载失败"), Modifier.padding(10.dp), style = webType(14, palette.muted))
+                            VivianDestinationAction(palette, onRefresh, enabled = visible) {
+                                Text(tr("update.retryBtn"), style = webType(14, palette.accent, FontWeight.SemiBold))
+                            }
                         } else if (entries.isEmpty()) item(key = "empty") {
                             Text(tr(if (query.isBlank()) "conv.noConvs" else "conv.noMatch"),
-                                modifier = Modifier.padding(10.dp), color = muted)
+                                Modifier.padding(10.dp), style = webType(14, palette.muted))
                         }
                         if (hasMore && !loadingMore && !state.loadingConversations) item(key = "older") {
-                            TextButton(onClick = onLoadMore, enabled = visible) {
-                                Text(drawerText("Load older chats", "โหลดแชตเก่า", "以前のチャットを表示", "이전 채팅 불러오기", "加载更早的聊天"), color = accent)
+                            VivianDestinationAction(palette, onLoadMore, enabled = visible) {
+                                Text(webCopy("Load older chats", "โหลดแชตเก่า", "以前のチャットを表示", "이전 채팅 불러오기", "加载更早的聊天"), style = webType(14, palette.accent, FontWeight.SemiBold))
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { onDismiss(); onNew() }, enabled = visible,
-                            colors = ButtonDefaults.buttonColors(containerColor = selected, contentColor = accent)) {
-                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(drawerText("New", "แชตใหม่", "新規", "새 채팅", "新聊天"))
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        VivianDestinationAction(palette, { onDismiss(); onNew() }, enabled = visible, background = palette.highlight) {
+                            Icon(Icons.Rounded.Add, null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            Text(webCopy("New", "แชตใหม่", "新規", "새 채팅", "新聊天"), style = webType(14, palette.accent, FontWeight.SemiBold))
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { searching = !searching; if (!searching) query = "" }, enabled = visible) {
-                            Icon(Icons.Rounded.Search, tr("conv.searchPh"), tint = muted)
+                        VivianDestinationRound(WebGlyph.Search, tr("conv.searchPh"), palette, enabled = visible) {
+                            searching = !searching
+                            if (!searching) query = ""
                         }
-                        IconButton(onClick = { onDismiss(); onNavigate(Screen.SETTINGS) }, enabled = visible) {
-                            Icon(Icons.Rounded.Settings, tr("title.settings"), tint = muted)
+                        VivianDestinationRound(WebGlyph.Settings, tr("title.settings"), palette, enabled = visible) {
+                            onDismiss(); onNavigate(Screen.SETTINGS)
                         }
                     }
                 }
@@ -173,13 +208,3 @@ internal fun NativeHistoryDrawer(
         }
     }
 }
-
-@Composable
-private fun drawerText(en: String, th: String, ja: String, ko: String, zh: String): String =
-    when (LocalUiLang.current) {
-        UiLang.EN -> en
-        UiLang.TH -> th
-        UiLang.JA -> ja
-        UiLang.KO -> ko
-        UiLang.ZH -> zh
-    }
