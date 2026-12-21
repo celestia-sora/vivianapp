@@ -30,7 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,7 +70,10 @@ internal fun NativeHistoryDrawer(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = if (maxWidth < 600.dp) (maxWidth * .88f).coerceAtMost(390.dp)
             else (maxWidth * .43f).coerceIn(350.dp, 440.dp)
-        if (scrim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)))
+        val widthPx = with(LocalDensity.current) { width.toPx() }
+        val drag = rememberHistoryDrawerDrag(visible, widthPx)
+        val alpha = (scrim * (1f - drag.distancePx / widthPx.coerceAtLeast(1f))).coerceIn(0f, .48f)
+        if (alpha > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
         if (visible) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth - width)
             .clickable(role = Role.Button, onClick = onDismiss).semantics { contentDescription = close })
         AnimatedVisibility(visible, Modifier.align(Alignment.CenterStart),
@@ -92,7 +97,10 @@ internal fun NativeHistoryDrawer(
                 Triple(Screen.MENU, webCopy("More", "เพิ่มเติม", "その他", "더 보기", "更多"), Icons.Rounded.GridView),
             )
             Surface(
-                Modifier.width(width).fillMaxHeight().semantics { paneTitle = heading }.testTag("vivian-history-drawer"),
+                Modifier.width(width).fillMaxHeight()
+                    .historyDrawerCloseSwipe(visible, widthPx, drag, onDismiss)
+                    .graphicsLayer { translationX = -drag.distancePx }
+                    .semantics { paneTitle = heading }.testTag("vivian-history-drawer"),
                 shape = RoundedCornerShape(topEnd = 27.dp, bottomEnd = 27.dp),
                 color = palette.bg, contentColor = palette.fg, border = BorderStroke(1.dp, palette.border),
                 shadowElevation = 10.dp,

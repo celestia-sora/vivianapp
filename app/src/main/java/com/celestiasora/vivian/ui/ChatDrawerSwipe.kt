@@ -35,7 +35,9 @@ internal fun chatDrawerSwipeShouldOpen(dx: Float, dy: Float, distance: Float): B
 
 /** A physical right swipe on the message viewport; don't exclude any system-gesture region. */
 @Composable
-internal fun Modifier.chatDrawerSwipe(enabled: Boolean, onOpen: () -> Unit): Modifier {
+internal fun Modifier.chatDrawerSwipe(
+    enabled: Boolean, allowChildPress: Boolean = false, onOpen: () -> Unit,
+): Modifier {
     if (!enabled) return this
     val open by rememberUpdatedState(onOpen)
     val density = LocalDensity.current
@@ -45,9 +47,9 @@ internal fun Modifier.chatDrawerSwipe(enabled: Boolean, onOpen: () -> Unit): Mod
     val leftGuard = maxOf(fallback, gestures.getLeft(density, direction))
     val rightGuard = maxOf(fallback, gestures.getRight(density, direction))
     val distance = with(density) { 72.dp.toPx() }
-    return pointerInput(leftGuard, rightGuard, distance) {
+    return pointerInput(leftGuard, rightGuard, distance, allowChildPress) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
+            val down = awaitFirstDown(requireUnconsumed = !allowChildPress, pass = PointerEventPass.Main)
             if (down.type != PointerType.Touch ||
                 !chatDrawerSwipeCanStart(down.position.x, size.width, leftGuard, rightGuard)
             ) return@awaitEachGesture

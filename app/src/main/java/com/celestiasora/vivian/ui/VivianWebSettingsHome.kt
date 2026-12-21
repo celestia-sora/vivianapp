@@ -32,6 +32,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -87,6 +88,8 @@ internal fun VivianWebSettingsHome(
     val menuLabel = webCopy("Open menu", "เปิดเมนู", "メニューを開く", "메뉴 열기", "打开菜单")
     val callLabel = webCopy("Call Vivian", "โทรหา Vivian", "Vivian に電話", "Vivian에게 전화", "呼叫 Vivian")
     val headingText = tr("title.settings")
+    val backHaptics = LocalHapticFeedback.current
+    val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val listState = rememberLazyListState()
     var sheet by rememberSaveable { mutableStateOf<SettingSheet?>(null) }
     var draft by rememberSaveable { mutableStateOf(state.customInstructions) }
@@ -145,7 +148,11 @@ internal fun VivianWebSettingsHome(
                 }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.widthIn(max = 690.dp).fillMaxWidth().weight(1f).testTag("vivian-settings-list"),
+                    modifier = Modifier.widthIn(max = 690.dp).fillMaxWidth().weight(1f)
+                        .chatDrawerSwipe(enabled = openLanguage == null && sheet == null && !keyboardUp, allowChildPress = true) {
+                            backHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onBack()
+                        }.testTag("vivian-settings-list"),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
