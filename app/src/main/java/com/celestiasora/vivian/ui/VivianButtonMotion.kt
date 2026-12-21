@@ -168,6 +168,7 @@ internal fun VivianSourceMenu(
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit,
     onClosed: () -> Unit = {},
+    backdrop: VivianMenuBackdrop? = null,
     content: @Composable ColumnScope.(canActivate: Boolean) -> Unit,
 ) {
     val motion = ValueAnimator.areAnimatorsEnabled()
@@ -219,12 +220,16 @@ internal fun VivianSourceMenu(
                 if (open) detectTapGestures { dismiss() }
             })
             if (at != null && ready) {
+                val tile = backdrop?.let { menuLensTile(at, target, size, it.overscan) }
                 Canvas(Modifier.matchParentSize()) {
                     val p = if (motion) progress.value else if (open) 1f else 0f
                     val rect = vivianMenuBounds(at, target, p)
                     val r = minOf(at.width, at.height) / 2f + (22.dp.toPx() - minOf(at.width, at.height) / 2f) * p
                     val opacity = if (motion) (.11f + p * .89f).coerceIn(0f, 1f) else 1f
-                    drawRoundRect(fill.copy(alpha = fill.alpha * opacity), rect.topLeft, rect.size, CornerRadius(r, r))
+                    val root = hostOrigin
+                    val glass = backdrop != null && tile != null && root != null && drawMenuLens(backdrop, root, tile, rect, r)
+                    // Opaque fallback at rest. A legible tint sits over true live detail only on supported hosts.
+                    drawRoundRect(fill.copy(alpha = (if (glass) .76f else 1f) * opacity), rect.topLeft, rect.size, CornerRadius(r, r))
                     drawRoundRect(border.copy(alpha = border.alpha * opacity), rect.topLeft, rect.size,
                         CornerRadius(r, r), style = Stroke(1.dp.toPx()))
                 }

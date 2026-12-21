@@ -85,6 +85,8 @@ internal fun VivianCompanionNative(
     val live = cameraLayer != null
     val attachments = rememberCompanionAttachments(actions)
     var showAttachmentMenu by remember { mutableStateOf(false) }
+    var attachmentSurfaceRetained by remember { mutableStateOf(false) }
+    val attachmentBackdrop = rememberMenuBackdrop(attachmentSurfaceRetained && !live && modelLayer == null)
     var attachmentAnchor by remember { mutableStateOf<Rect?>(null) }
     var launchAfterRetract by remember { mutableStateOf<(() -> Unit)?>(null) }
     var micDenied by remember { mutableStateOf(false) }
@@ -114,7 +116,7 @@ internal fun VivianCompanionNative(
 
     Box(modifier.fillMaxSize()) {
     CompanionCanvas(
-        modifier = Modifier.fillMaxSize(), colors = colors, scene = scene, modelStill = modelStill,
+        modifier = Modifier.fillMaxSize().menuBackdropSource(attachmentBackdrop), colors = colors, scene = scene, modelStill = modelStill,
         modelLayer = modelLayer, cameraLayer = cameraLayer,
         header = {
             CompanionHeader(
@@ -216,7 +218,7 @@ internal fun VivianCompanionNative(
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     send()
                 },
-                onAttach = { if (attachmentAnchor != null) showAttachmentMenu = true },
+                onAttach = { if (attachmentAnchor != null) { attachmentSurfaceRetained = true; showAttachmentMenu = true } },
                 attachEnabled = launchAfterRetract == null,
                 onAttachAnchor = { attachmentAnchor = it },
                 onMic = if (!actions.micEnabled) null else ({
@@ -238,12 +240,13 @@ internal fun VivianCompanionNative(
         },
     )
     CompanionAttachmentMenu(
-        open = showAttachmentMenu,
+        open = showAttachmentMenu, backdrop = attachmentBackdrop,
         anchor = attachmentAnchor,
         modifier = Modifier.matchParentSize().statusBarsPadding().imePadding(),
         colors = colors, dismiss = { showAttachmentMenu = false },
         takePhotoEnabled = canAct && (!live || liveReady),
         onClosed = {
+            attachmentSurfaceRetained = false
             val launch = launchAfterRetract
             launchAfterRetract = null
             if (launch != null && canAct) {
@@ -354,14 +357,14 @@ private fun CompanionRound(
 
 @Composable
 private fun CompanionAttachmentMenu(
-    open: Boolean, anchor: Rect?, modifier: Modifier, colors: CompanionColors,
+    open: Boolean, backdrop: VivianMenuBackdrop?, anchor: Rect?, modifier: Modifier, colors: CompanionColors,
     dismiss: () -> Unit, onClosed: () -> Unit, takePhotoEnabled: Boolean,
     onDocument: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit,
 ) {
     val title = localCompanion("Add to chat", "เพิ่มในแชต", "チャットに追加", "채팅에 추가", "添加到聊天")
     VivianSourceMenu(
         open, anchor, title, colors.glass, colors.stroke, 272.dp, modifier,
-        onDismiss = dismiss, onClosed = onClosed,
+        onDismiss = dismiss, onClosed = onClosed, backdrop = backdrop,
     ) { active ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp)
             .testTag("vivian-companion-attachment-sheet")) {

@@ -94,6 +94,9 @@ internal fun VivianWebSettingsHome(
     var sheet by rememberSaveable { mutableStateOf<SettingSheet?>(null) }
     var draft by rememberSaveable { mutableStateOf(state.customInstructions) }
     var openLanguage by remember { mutableStateOf<SettingLanguage?>(null) }
+    var pickerRetained by remember { mutableStateOf(false) }
+    var solidMenus by remember(context) { mutableStateOf(prefersSolidMenus(context)) }
+    val languageBackdrop = rememberMenuBackdrop(pickerRetained && !solidMenus)
     // Keep the last menu's identity while its surface travels back to its trigger.
     var menuLanguage by remember { mutableStateOf(SettingLanguage.App) }
     var appAnchor by remember { mutableStateOf<Rect?>(null) }
@@ -105,6 +108,7 @@ internal fun VivianWebSettingsHome(
 
     fun openPicker(language: SettingLanguage) {
         menuLanguage = language
+        pickerRetained = true
         openLanguage = language
     }
     val headerLeading: @Composable () -> Unit = {
@@ -120,7 +124,7 @@ internal fun VivianWebSettingsHome(
         // This second column is Settings-only navigation, just like the wide web panel.
         val expanded = maxWidth >= 690.dp && onNavigatePanel != null
         Row(
-            Modifier.align(Alignment.TopCenter).widthIn(max = 980.dp).fillMaxWidth().fillMaxHeight()
+            Modifier.align(Alignment.TopCenter).widthIn(max = 980.dp).fillMaxWidth().fillMaxHeight().menuBackdropSource(languageBackdrop)
                 .testTag(if (expanded) "vivian-settings-wide" else "vivian-settings-phone"),
         ) {
             if (expanded) {
@@ -158,11 +162,18 @@ internal fun VivianWebSettingsHome(
                 ) {
                     item(SettingSection.Appearance.name) {
                         SettingsSection(webCopy("Appearance", "รูปลักษณ์", "表示", "화면 표시", "外观"), palette) {
-                            SettingsThemeRow(dark, palette, expanded, onThemeChange)
+                            SettingsAppearanceSwitch(dark, palette, expanded, palette.dark) {
+                                onThemeChange(if (it) ThemeMode.DARK else ThemeMode.LIGHT)
+                            }
                             SettingsCaption(webCopy(
                                 "Use a dark background in the app.", "ใช้พื้นหลังสีเข้มในแอป", "アプリの背景を暗くします。",
                                 "앱 배경을 어둡게 표시합니다.", "让应用使用深色背景。",
                             ), palette)
+                            SettingsAppearanceSwitch(webCopy("Reduce transparency", "ลดความโปร่งใส",
+                                "透明度を下げる", "투명도 줄이기", "降低透明度"), palette, expanded, solidMenus) {
+                                solidMenus = it
+                                setSolidMenus(context, it)
+                            }
                         }
                     }
                     item(SettingSection.General.name) {
@@ -240,7 +251,7 @@ internal fun VivianWebSettingsHome(
 
         val isAppPicker = menuLanguage == SettingLanguage.App
         SettingsLanguageMenu(
-            open = openLanguage != null,
+            open = openLanguage != null, backdrop = languageBackdrop, onClosed = { pickerRetained = false },
             anchor = if (isAppPicker) appAnchor else replyAnchor,
             title = if (isAppPicker) app else reply,
             active = if (isAppPicker) appLocale.value else state.language,
@@ -375,20 +386,20 @@ private fun settingsPressLayer(source: MutableInteractionSource, enabled: Boolea
 }
 
 @Composable
-private fun SettingsThemeRow(label: String, palette: WebMobilePalette, showIcon: Boolean, onChange: (ThemeMode) -> Unit) {
+private fun SettingsAppearanceSwitch(label: String, palette: WebMobilePalette, showIcon: Boolean, checked: Boolean, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val motion = ValueAnimator.areAnimatorsEnabled()
     val thumbOffset by animateDpAsState(
-        targetValue = if (palette.dark) 20.dp else 0.dp,
+        targetValue = if (checked) 20.dp else 0.dp,
         animationSpec = spring(dampingRatio = .76f, stiffness = 525f), label = "settings-appearance-switch",
     )
     Box(
         Modifier.fillMaxWidth().heightIn(min = 55.dp).toggleable(
-            value = palette.dark, interactionSource = source, indication = null, role = Role.Switch,
+            value = checked, interactionSource = source, indication = null, role = Role.Switch,
         ) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onChange(if (it) ThemeMode.DARK else ThemeMode.LIGHT)
+            onChange(it)
         },
     ) {
         Row(
@@ -401,11 +412,11 @@ private fun SettingsThemeRow(label: String, palette: WebMobilePalette, showIcon:
             Text(label, Modifier.weight(1f), style = webType(16, palette.fg, FontWeight.SemiBold))
             Box(
                 Modifier.size(52.dp, 31.dp).clip(CircleShape)
-                    .background(if (palette.dark) palette.accent else palette.track).padding(4.dp),
+                    .background(if (checked) palette.accent else palette.track).padding(4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Box(Modifier.offset(x = if (motion) thumbOffset else if (palette.dark) 20.dp else 0.dp)
-                    .size(23.dp).background(if (palette.dark) palette.bg else palette.surface, CircleShape))
+                Box(Modifier.offset(x = if (motion) thumbOffset else if (checked) 20.dp else 0.dp)
+                    .size(23.dp).background(if (checked && palette.dark) palette.bg else palette.surface, CircleShape))
             }
         }
     }
@@ -445,7 +456,7 @@ private fun SettingsLanguageControl(
 
 @Composable
 private fun SettingsLanguageMenu(
-    open: Boolean,
+    open: Boolean, backdrop: VivianMenuBackdrop?, onClosed: () -> Unit,
     anchor: Rect?,
     title: String,
     active: String,
@@ -456,7 +467,7 @@ private fun SettingsLanguageMenu(
 ) {
     val haptics = LocalHapticFeedback.current
     VivianSourceMenu(open, anchor, title, palette.surface, palette.border, width = 218.dp,
-        modifier = Modifier.fillMaxSize(), onDismiss = onDismiss) { canActivate ->
+        modifier = Modifier.fillMaxSize(), onDismiss = onDismiss, onClosed = onClosed, backdrop = backdrop) { canActivate ->
         Spacer(Modifier.height(6.dp))
         for ((id, name) in options) {
             val selected = id == active
