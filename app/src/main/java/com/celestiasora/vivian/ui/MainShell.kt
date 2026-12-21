@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -149,7 +148,7 @@ fun MainShell(
     val focusManager = LocalFocusManager.current
     val animate = ValueAnimator.areAnimatorsEnabled()
     val launch = moreLaunch
-    val reveal = remember(launch) { Animatable(0f) }
+    val reveal = remember(launch) { VivianSurfaceSpring() }
     var entered by remember(launch) { mutableStateOf(false) }
     val hasMeasuredSource = animate && launch?.source != null
     val isClosingFromMore = hasMeasuredSource && state.screen == Screen.MENU && entered && lastPanel == launch?.screen
@@ -172,12 +171,12 @@ fun MainShell(
         when (state.screen) {
             launch.screen -> {
                 entered = true
-                if (hasMeasuredSource) reveal.animateTo(1f, tween(335, easing = morePanelOpenEasing))
+                if (hasMeasuredSource) reveal.animateTo(1f)
                 else reveal.snapTo(1f)
             }
             Screen.MENU -> if (entered) {
                 if (hasMeasuredSource && lastPanel == launch.screen) {
-                    reveal.animateTo(0f, tween(255, easing = morePanelCloseEasing))
+                    reveal.animateTo(0f)
                 }
                 if (moreLaunch === launch) moreLaunch = null
             }

@@ -2,9 +2,7 @@ package com.celestiasora.vivian.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -55,9 +53,6 @@ internal fun morePanelTransform(source: Rect, destination: Rect, progress: Float
         frame.left - destination.left, frame.top - destination.top,
     )
 }
-
-internal val morePanelOpenEasing = CubicBezierEasing(.17f, .78f, .21f, 1f)
-internal val morePanelCloseEasing = CubicBezierEasing(.32f, .02f, .47f, 1f)
 
 /** Only the destination is transformed. Its layout, and the menu beneath it, do not relayout per frame. */
 @Composable
@@ -119,8 +114,8 @@ internal fun MoreDrawerMotion(
     if (source == null) {
         if (animate) {
             AnimatedVisibility(visible, modifier,
-                enter = slideInHorizontally(tween(230)) { -it },
-                exit = slideOutHorizontally(tween(180)) { -it }) { content() }
+                enter = slideInHorizontally(spring(dampingRatio = 1f, stiffness = 780f)) { -it },
+                exit = slideOutHorizontally(spring(dampingRatio = 1f, stiffness = 1100f)) { -it }) { content() }
         } else if (visible) {
             Box(modifier) { content() }
         }
@@ -130,14 +125,14 @@ internal fun MoreDrawerMotion(
         if (visible) Box(modifier) { content() }
         return
     }
-    val progress = remember(source) { Animatable(0f) }
+    val progress = remember(source) { VivianSurfaceSpring() }
     var retained by remember(source) { mutableStateOf(false) }
     LaunchedEffect(visible, source) {
         if (visible) {
             retained = true
-            progress.animateTo(1f, tween(290, easing = morePanelOpenEasing))
+            progress.animateTo(1f)
         } else if (retained) {
-            progress.animateTo(0f, tween(220, easing = morePanelCloseEasing))
+            progress.animateTo(0f)
             retained = false
         }
     }

@@ -3,10 +3,6 @@ package com.celestiasora.vivian.ui
 import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -42,7 +38,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Separate motion pixels from the click target so the card, icon, or tile scales independently. */
@@ -63,22 +58,34 @@ internal fun rememberVivianControlPress(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     var pulse by remember { mutableIntStateOf(0) }
-    var tail by remember { mutableStateOf(false) }
-    LaunchedEffect(pulse, motion) {
-        tail = motion && pulse > 0
-        if (tail) {
-            delay(72)
-            tail = false
+    val scale = remember { Animatable(1f) }
+    val velocity = remember { floatArrayOf(0f) }
+    var served by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pressed, pulse, enabled, motion, scaleUp) {
+        if (!enabled || !motion) {
+            served = pulse
+            velocity[0] = 0f
+            scale.snapTo(1f)
+        } else {
+            val activated = !pressed && pulse != served
+            if (activated) served = pulse
+            val speed = if (activated) tapReleaseVelocity(scale.value, scaleUp, velocity[0]) else velocity[0]
+            val spec = when {
+                pressed -> controlPressSpring
+                activated -> controlReleaseSpring
+                else -> controlCancelSpring
+            }
+            scale.animateTo(if (pressed) scaleUp else 1f, spec, initialVelocity = speed) {
+                velocity[0] = this.velocity
+            }
+            velocity[0] = 0f
         }
     }
-    val scale by animateFloatAsState(
-        if (motion && enabled && (pressed || tail)) scaleUp else 1f,
-        spring(dampingRatio = .77f, stiffness = 570f), label = "vivian-own-button",
-    )
     val haptic = LocalHapticFeedback.current
     val visual = Modifier.graphicsLayer {
-        scaleX = if (motion) scale else 1f
-        scaleY = if (motion) scale else 1f
+        val amount = if (motion && enabled) controlScale(scale.value, scaleUp) else 1f
+        scaleX = amount
+        scaleY = amount
     }
     return VivianControlPress(source, visual) { type ->
         haptic.performHapticFeedback(type)
@@ -149,9 +156,6 @@ internal fun vivianMenuBounds(from: Rect, to: Rect, fraction: Float): Rect {
     return Rect(move(from.left, to.left), move(from.top, to.top), move(from.right, to.right), move(from.bottom, to.bottom))
 }
 
-private val expandEasing = CubicBezierEasing(.20f, .79f, .22f, 1f)
-private val retractEasing = CubicBezierEasing(.26f, .02f, .43f, 1f)
-
 /**
  * True source-to-surface morph, rather than animating a bottom sheet. Text is laid out once at
  * its final size; the fill/outline travel from and back to the source while only the text fades.
@@ -172,7 +176,7 @@ internal fun VivianSourceMenu(
     content: @Composable ColumnScope.(canActivate: Boolean) -> Unit,
 ) {
     val motion = ValueAnimator.areAnimatorsEnabled()
-    val progress = remember { Animatable(0f) }
+    val progress = remember { VivianSurfaceSpring() }
     var retained by remember { mutableStateOf(false) }
     var measured by remember { mutableStateOf(IntSize.Zero) }
     var hostOrigin by remember { mutableStateOf<Offset?>(null) }
@@ -187,11 +191,11 @@ internal fun VivianSourceMenu(
         if (open) {
             retained = true
             if (ready) {
-                if (motion) progress.animateTo(1f, tween(255, easing = expandEasing))
+                if (motion) progress.animateTo(1f)
                 else progress.snapTo(1f)
             }
         } else if (retained) {
-            if (motion && ready) progress.animateTo(0f, tween(195, easing = retractEasing))
+            if (motion && ready) progress.animateTo(0f)
             else progress.snapTo(0f)
             retained = false
             measured = IntSize.Zero
@@ -217,7 +221,7 @@ internal fun VivianSourceMenu(
             val hiddenContent = !canActivate
             // No visual backdrop; this only routes the single outside tap to dismissal.
             Box(Modifier.matchParentSize().pointerInput(open) {
-                if (open) detectTapGestures { dismiss() }
+                detectTapGestures { if (open) dismiss() }
             })
             if (at != null && ready) {
                 val tile = backdrop?.let { menuLensTile(at, target, size, it.overscan) }
