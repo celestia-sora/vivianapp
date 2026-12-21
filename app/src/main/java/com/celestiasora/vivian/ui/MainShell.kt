@@ -318,6 +318,7 @@ fun MainShell(
                     onReset = vm::resetVivian,
                     onSignOut = vm::signOut,
                     openPersonality = showPersonality,
+                    onNavigatePanel = vm::navigate,
                 )
 
                 Screen.PLUGINS -> NativePluginsScreen(state.token, state.themeMode, onBack = { vm.navigate(Screen.SETTINGS) })
